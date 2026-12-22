@@ -139,7 +139,8 @@ export async function handleApiRequest(request) {
       return jsonResponse({ ok: true }, 201);
     }
 
-    if (route === "/push/subscriptions" && request.method === "DELETE") {
+    // POST aliases exist because some corporate proxies rewrite responses to DELETE requests.
+    if ((route === "/push/subscriptions" && request.method === "DELETE") || (route === "/push/subscriptions/delete" && request.method === "POST")) {
       const endpoint = objectBody(await readJson(request)).endpoint;
       if (typeof endpoint !== "string") throw new ApiError(400, "endpoint alanı zorunludur.");
       const { sql, householdId } = await ensureDatabase();
@@ -263,8 +264,9 @@ export async function handleApiRequest(request) {
       return jsonResponse(task);
     }
 
-    if (taskMatch && request.method === "DELETE") {
-      const id = taskMatch[1];
+    const taskDeleteMatch = route.match(/^\/tasks\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/delete$/i);
+    if ((taskMatch && request.method === "DELETE") || (taskDeleteMatch && request.method === "POST")) {
+      const id = (taskMatch ?? taskDeleteMatch)[1];
       const { sql, householdId } = await ensureDatabase();
       ensureCanModify(await currentTask(sql, householdId, id), user);
       await sql`DELETE FROM tasks WHERE id = ${id} AND household_id = ${householdId}`;

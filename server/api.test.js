@@ -33,3 +33,24 @@ test("routes Vercel rewrites to the shared API handler", async () => {
 
   assert.equal(response.status, 404);
 });
+
+test("deletions are also accepted as POST requests for networks that interfere with DELETE", async () => {
+  const previousUrl = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
+  try {
+    await withTestAuth(async (cookie) => {
+      const id = "11111111-1111-1111-1111-111111111111";
+      for (const [method, path] of [["POST", `/api/tasks/${id}/delete`], ["DELETE", `/api/tasks/${id}`], ["POST", "/api/push/subscriptions/delete"]]) {
+        const response = await handleApiRequest(new Request(`http://localhost${path}`, {
+          method,
+          headers: { cookie, "content-type": "application/json" },
+          body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/x" }),
+        }));
+        // 503 means the route was matched and only the (absent) database stopped it.
+        assert.equal(response.status, 503, `${method} ${path}`);
+      }
+    });
+  } finally {
+    if (previousUrl !== undefined) process.env.DATABASE_URL = previousUrl;
+  }
+});

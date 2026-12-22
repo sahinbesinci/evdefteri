@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { detectActivity } from "./activity";
 import { dueGroup, dueGroupLabels, dueGroupOrder, localISODate } from "./dates";
 import HouseLogo from "./HouseLogo";
 import LoginScreen, { type User } from "./LoginScreen";
+import { showLocalNotification } from "./localNotify";
 import NotificationCenter from "./NotificationCenter";
 import { findMember, firstName, MemberAvatar, MemberStack, possessive, type Member } from "./members";
 import ThemePicker from "./ThemePicker";
@@ -26,6 +28,7 @@ const navItems: { page: Page; label: string; icon: string }[] = [
 ];
 
 const UNAUTHORIZED_EVENT = "evdefteri:unauthorized";
+const REFRESH_EVENT = "evdefteri:refresh";
 
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
@@ -34,7 +37,13 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
     ...options,
     headers,
   });
-  const body: unknown = await response.json();
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    window.dispatchEvent(new Event(REFRESH_EVENT));
+    throw new Error("Sunucudan beklenmeyen bir yanıt geldi (ağ veya proxy kaynaklı olabilir). Liste yenilendi; işlemin sonucunu kontrol edin.");
+  }
 
   if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (!response.ok) {
@@ -141,6 +150,12 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [refreshKey, setRefreshKey] = useState(0);
+  const tasksRef = useRef<Task[]>([]);
+  const hasLoadedRef = useRef(false);
+
+  useEffect(() => {
+    tasksRef.current = tasks;
+  }, [tasks]);
   const [shoppingDraft, setShoppingDraft] = useState("");
   const [toast, setToast] = useState("");
 
@@ -180,6 +195,16 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
           apiRequest<Member[]>("/members"),
         ]);
         if (active) {
+          const previous = tasksRef.current;
+          tasksRef.current = loadedTasks;
+          if (hasLoadedRef.current) {
+            const nameOf = (email: string | null) => email === user.email ? "Sen" : firstName(findMember(loadedMembers, email).member);
+            for (const event of detectActivity(previous, loadedTasks, user.email, nameOf)) {
+              setToast(`${event.title}: ${event.body}`);
+              void showLocalNotification(event.title, event.body, event.tag);
+            }
+          }
+          hasLoadedRef.current = true;
           setTasks(loadedTasks);
           setShopping(loadedShopping);
           if (loadedMembers.length > 0) setMembers(loadedMembers);
@@ -198,12 +223,16 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   useEffect(() => {
     const refresh = () => setRefreshKey((current) => current + 1);
+    const poll = window.setInterval(refresh, 30_000);
     const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
     const onWorkerMessage = (event: MessageEvent) => { if (event.data?.type === "evdefteri:push") refresh(); };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(REFRESH_EVENT, refresh);
     navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
     return () => {
+      window.clearInterval(poll);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(REFRESH_EVENT, refresh);
       navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
     };
   }, []);
@@ -271,7 +300,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   async function deleteTask(task: Task): Promise<boolean> {
     try {
-      await apiRequest<{ ok: true }>(`/tasks/${task.id}`, { method: "DELETE" });
+      await apiRequest<{ ok: true }>(`/tasks/${task.id}/delete`, { method: "POST" });
       setTasks((current) => current.filter((currentTask) => currentTask.id !== task.id));
       setApiError(null);
       setToast("Görev silindi");

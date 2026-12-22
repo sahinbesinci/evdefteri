@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { localNotifyEnabled, setLocalNotify } from "./localNotify";
 
-type Status = "loading" | "unsupported" | "ios-install" | "not-configured" | "denied" | "off" | "on";
+type Status = "loading" | "unsupported" | "ios-install" | "not-configured" | "denied" | "off" | "on" | "local";
 
 function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const base64 = (value + "=".repeat((4 - (value.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
@@ -82,7 +83,7 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
         });
         if (!response.ok && active) setError(await readError(response));
       }
-      if (active) setStatus(enabled ? "on" : "off");
+      if (active) setStatus(enabled ? "on" : localNotifyEnabled() && Notification.permission === "granted" ? "local" : "off");
     }
     detect().catch((detectError) => {
       if (!active) return;
@@ -134,10 +135,16 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
         await subscription.unsubscribe();
         throw new Error(await readError(response));
       }
+      setLocalNotify(false);
       setStatus("on");
       onMessage("Bildirimler bu cihazda açıldı");
     } catch (enableError) {
-      setError(describeError(enableError, "Bildirimler açılamadı."));
+      if (Notification.permission === "granted") {
+        setLocalNotify(true);
+        setStatus("local");
+      } else {
+        setError(describeError(enableError, "Bildirimler açılamadı."));
+      }
     } finally {
       setBusy(false);
     }
@@ -145,12 +152,13 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
 
   async function disable() {
     setBusy(true);
+    setLocalNotify(false);
     try {
       const registration = await workerRegistration();
       const subscription = await registration.pushManager.getSubscription();
       if (subscription) {
-        await fetch("/api/push/subscriptions", {
-          method: "DELETE",
+        await fetch("/api/push/subscriptions/delete", {
+          method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ endpoint: subscription.endpoint }),
         });
@@ -214,6 +222,16 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
             <>
               <p className="panel-text">Size görev atandığında, atadığınız görev yanıtlandığında veya tamamlandığında bu cihaza bildirim gelsin.</p>
               <button className="panel-button primary" disabled={busy} onClick={enable}>Bu cihazda bildirimleri aç</button>
+            </>
+          )}
+          {status === "local" && (
+            <>
+              <p className="panel-text">
+                Bu cihaz tarayıcının anlık bildirim servisine bağlanamıyor (ağ veya kurum güvenlik politikası olabilir).
+                Bunun yerine <b>Ev Defteri açık bir sekmede durduğu sürece</b> size atanan görevler ve yanıtlar masaüstü bildirimi olarak gösterilir.
+              </p>
+              <button className="panel-button primary" disabled={busy} onClick={enable}>Anlık bildirimleri yeniden dene</button>
+              <button className="panel-button" disabled={busy} onClick={disable}>Bu cihazda kapat</button>
             </>
           )}
           {status === "on" && (
