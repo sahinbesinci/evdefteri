@@ -14,6 +14,17 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=Nunito:wght@400..800&display=swap"
     />
+    <script>
+      (function () {
+        var accents = ["gul", "mercan", "kiremit", "bal", "zeytin", "adacayi", "deniz", "gokyuzu", "lacivert", "lavanta", "erik", "orkide"];
+        var theme = {};
+        try { theme = JSON.parse(localStorage.getItem("evdefteri-theme") || "{}") || {}; } catch (error) {}
+        var mode = theme.mode === "dark" || theme.mode === "system" ? theme.mode : "light";
+        if (mode === "system") mode = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.mode = mode;
+        document.documentElement.dataset.accent = accents.indexOf(theme.accent) >= 0 ? theme.accent : "gul";
+      })();
+    </script>
     <title>Ev Defteri</title>
   </head>
   <body>

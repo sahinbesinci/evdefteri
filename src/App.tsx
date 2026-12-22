@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import SqlEditor from "./SqlEditor";
+import ThemePicker from "./ThemePicker";
 
 type Task = {
   id: string;
@@ -227,6 +228,7 @@ function App() {
           <div className="breadcrumb"><span>Bizim Ev</span><span className="crumb-slash">/</span><strong>{heading}</strong></div>
           <div className="topbar-right">
             <span className="date-label">{today}</span>
+            <ThemePicker />
             <button className="icon-button notification-button" aria-label="Bildirimler" onClick={() => setToast("Yeni bildirimin yok")}>
               ♧<i />
             </button>

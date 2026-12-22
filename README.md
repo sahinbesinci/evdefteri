@@ -65,6 +65,8 @@ npm run dev
 
 Arayüz duyarlı genel bakış, görev ve alışveriş listesi ekranlarını içerir. Görevler ve ürünler eklenebilir, tamamlandı/alındı olarak işaretlenebilir. Web arayüzü ve Vercel Function aynı `server/api.js` API handler'ını kullanır; veri Neon Postgres'te kalıcı saklanır ve tablolar ilk API isteğinde hazırlanır. `DATABASE_URL` değerini Vercel'in Neon entegrasyonu sağlar.
 
+Üst çubuktaki **◐ Görünüm** düğmesiyle Açık/Koyu/Sistem modu ve 12 renk seçeneğinden biri seçilir. Tercih yalnızca o tarayıcıda (`localStorage`) saklanır; veritabanına yazılmaz. Renkler `src/styles.css` içindeki tek bir `--accent` değerinden türetilir. Yeni renk eklerken `src/theme.ts`, `src/styles.css` ve `index.html` içindeki listeyi birlikte güncelleyin; `npm test` bu üçünün uyumunu denetler.
+
 ## GitHub ve Vercel
 
 1. Projeyi GitHub'da **private** bir depoya gönderin.
