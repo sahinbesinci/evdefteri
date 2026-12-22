@@ -1,0 +1,140 @@
+import { randomUUID } from "node:crypto";
+import { DatabaseConfigurationError, ensureDatabase } from "./database.js";
+
+class ApiError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function jsonResponse(body, status = 200) {
+  return Response.json(body, { status });
+}
+
+function routeFromUrl(url) {
+  const forwardedPath = url.searchParams.get("path");
+  const path = forwardedPath ?? url.pathname.replace(/^\/api(?=\/|$)/, "");
+  return `/${path.replace(/^\/+/, "")}`;
+}
+
+async function readJson(request) {
+  try {
+    return await request.json();
+  } catch {
+    throw new ApiError(400, "Geçerli bir JSON gövdesi gerekli.");
+  }
+}
+
+function objectBody(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new ApiError(400, "İstek gövdesi bir JSON nesnesi olmalı.");
+  }
+  return value;
+}
+
+function requiredText(value, field, maxLength) {
+  if (typeof value !== "string") throw new ApiError(400, `${field} alanı zorunludur.`);
+  const text = value.trim();
+  if (text.length === 0 || text.length > maxLength) {
+    throw new ApiError(400, `${field} 1-${maxLength} karakter arasında olmalı.`);
+  }
+  return text;
+}
+
+export async function handleApiRequest(request) {
+  try {
+    const url = new URL(request.url);
+    const route = routeFromUrl(url);
+
+    if (route === "/health" && request.method === "GET") {
+      await ensureDatabase();
+      return jsonResponse({ status: "ok", database: "neon-postgres" });
+    }
+
+    if (route === "/tasks" && request.method === "GET") {
+      const { sql, householdId } = await ensureDatabase();
+      const tasks = await sql`
+        SELECT id, title, due, owner, done
+        FROM tasks
+        WHERE household_id = ${householdId}
+        ORDER BY created_at DESC
+      `;
+      return jsonResponse(tasks);
+    }
+
+    if (route === "/tasks" && request.method === "POST") {
+      const body = objectBody(await readJson(request));
+      const title = requiredText(body.title, "Görev", 160);
+      const due = body.due === undefined ? "Bugün" : requiredText(body.due, "Tarih", 80);
+      const owner = body.owner === undefined ? "S" : body.owner;
+      if (owner !== "S" && owner !== "E") throw new ApiError(400, "Sorumlu kişi geçersiz.");
+
+      const { sql, householdId } = await ensureDatabase();
+      const [task] = await sql`
+        INSERT INTO tasks (id, household_id, title, due, owner)
+        VALUES (${randomUUID()}, ${householdId}, ${title}, ${due}, ${owner})
+        RETURNING id, title, due, owner, done
+      `;
+      return jsonResponse(task, 201);
+    }
+
+    const taskMatch = route.match(/^\/tasks\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i);
+    if (taskMatch && request.method === "PATCH") {
+      const body = objectBody(await readJson(request));
+      if (typeof body.done !== "boolean") throw new ApiError(400, "done alanı true veya false olmalı.");
+      const { sql, householdId } = await ensureDatabase();
+      const [task] = await sql`
+        UPDATE tasks SET done = ${body.done}
+        WHERE id = ${taskMatch[1]} AND household_id = ${householdId}
+        RETURNING id, title, due, owner, done
+      `;
+      if (!task) throw new ApiError(404, "Görev bulunamadı.");
+      return jsonResponse(task);
+    }
+
+    if (route === "/shopping-items" && request.method === "GET") {
+      const { sql, householdId } = await ensureDatabase();
+      const items = await sql`
+        SELECT id, name, done
+        FROM shopping_items
+        WHERE household_id = ${householdId}
+        ORDER BY created_at ASC
+      `;
+      return jsonResponse(items);
+    }
+
+    if (route === "/shopping-items" && request.method === "POST") {
+      const body = objectBody(await readJson(request));
+      const name = requiredText(body.name, "Ürün", 120);
+      const { sql, householdId } = await ensureDatabase();
+      const [item] = await sql`
+        INSERT INTO shopping_items (id, household_id, name)
+        VALUES (${randomUUID()}, ${householdId}, ${name})
+        RETURNING id, name, done
+      `;
+      return jsonResponse(item, 201);
+    }
+
+    const itemMatch = route.match(/^\/shopping-items\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i);
+    if (itemMatch && request.method === "PATCH") {
+      const body = objectBody(await readJson(request));
+      if (typeof body.done !== "boolean") throw new ApiError(400, "done alanı true veya false olmalı.");
+      const { sql, householdId } = await ensureDatabase();
+      const [item] = await sql`
+        UPDATE shopping_items SET done = ${body.done}
+        WHERE id = ${itemMatch[1]} AND household_id = ${householdId}
+        RETURNING id, name, done
+      `;
+      if (!item) throw new ApiError(404, "Ürün bulunamadı.");
+      return jsonResponse(item);
+    }
+
+    return jsonResponse({ error: "API uç noktası bulunamadı." }, 404);
+  } catch (error) {
+    if (error instanceof ApiError) return jsonResponse({ error: error.message }, error.status);
+    if (error instanceof DatabaseConfigurationError) return jsonResponse({ error: error.message }, 503);
+    console.error("API isteği işlenemedi:", error);
+    return jsonResponse({ error: "Sunucu hatası oluştu." }, 500);
+  }
+}
