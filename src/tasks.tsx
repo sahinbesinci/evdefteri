@@ -67,7 +67,7 @@ export function TaskRow({ task, members, currentEmail, today, now, actions }: {
         <span className="task-meta">
           {task.done
             ? <span className="due-chip due-done">✓ {relativeTime(task.completedAt, now) || "Tamamlandı"}</span>
-            : <span className={`due-chip due-${group}`}>{formatDue(task.dueDate, today)}</span>}
+            : task.dueDate && <span className={`due-chip due-${group}`}>{formatDue(task.dueDate, today)}</span>}
           <span>Sorumlu: <b>{assigneeName}</b></span>
           {creatorName && <span>Ekleyen: {creatorName}</span>}
           <span className="task-age">{relativeTime(task.createdAt, now)} eklendi</span>
@@ -127,7 +127,6 @@ export function DuePicker({ value, today, onChange }: {
   const options: { label: string; value: string | null }[] = [
     { label: "Bugün", value: today },
     { label: "Yarın", value: tomorrow },
-    { label: "Tarihsiz", value: null },
   ];
   const custom = value !== null && value !== today && value !== tomorrow;
   return (

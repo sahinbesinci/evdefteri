@@ -433,12 +433,6 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="invite-card">
-            <div className="invite-spark">✳</div>
-            <strong>Birlikte daha kolay</strong>
-            <p>Ev hayatınızı paylaşarak planlayın.</p>
-            <button onClick={() => setToast("Davet özelliği yakında")}>Eşini davet et <span>→</span></button>
-          </div>
           <div className="profile">
             <MemberAvatar member={findMember(members, user.email).member} index={findMember(members, user.email).index} />
             <div className="profile-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
