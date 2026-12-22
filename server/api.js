@@ -1,4 +1,14 @@
 import { randomUUID } from "node:crypto";
+import {
+  AuthError,
+  authConfig,
+  clearedSessionCookie,
+  createSessionToken,
+  currentUser,
+  requireUser,
+  sessionCookie,
+  verifyGoogleCredential,
+} from "./auth.js";
 import { DatabaseConfigurationError, ensureDatabase } from "./database.js";
 import { executeReadQuery, requireSqlAdmin, SqlEditorError } from "./sql-editor.js";
 
@@ -9,8 +19,8 @@ class ApiError extends Error {
   }
 }
 
-function jsonResponse(body, status = 200) {
-  return Response.json(body, { status, headers: { "cache-control": "no-store" } });
+function jsonResponse(body, status = 200, extraHeaders = {}) {
+  return Response.json(body, { status, headers: { "cache-control": "no-store", ...extraHeaders } });
 }
 
 function routeFromUrl(url) {
@@ -48,15 +58,38 @@ export async function handleApiRequest(request) {
     const url = new URL(request.url);
     const route = routeFromUrl(url);
 
-    if (route === "/admin/sql" && request.method === "POST") {
-      requireSqlAdmin(request);
+    if (route === "/auth/config" && request.method === "GET") {
+      return jsonResponse({ clientId: authConfig().clientId });
+    }
+
+    if (route === "/auth/me" && request.method === "GET") {
+      const user = currentUser(request);
+      if (!user) return jsonResponse({ error: "Giriş yapmanız gerekiyor." }, 401);
+      return jsonResponse({ user });
+    }
+
+    if (route === "/auth/google" && request.method === "POST") {
+      const config = authConfig();
       const body = objectBody(await readJson(request));
-      return jsonResponse(await executeReadQuery(body.query));
+      const user = await verifyGoogleCredential(body.credential, config);
+      return jsonResponse({ user }, 200, { "set-cookie": sessionCookie(request, createSessionToken(user, config)) });
+    }
+
+    if (route === "/auth/logout" && request.method === "POST") {
+      return jsonResponse({ ok: true }, 200, { "set-cookie": clearedSessionCookie(request) });
     }
 
     if (route === "/health" && request.method === "GET") {
       await ensureDatabase();
       return jsonResponse({ status: "ok", database: "neon-postgres" });
+    }
+
+    requireUser(request);
+
+    if (route === "/admin/sql" && request.method === "POST") {
+      requireSqlAdmin(request);
+      const body = objectBody(await readJson(request));
+      return jsonResponse(await executeReadQuery(body.query));
     }
 
     if (route === "/tasks" && request.method === "GET") {
@@ -139,6 +172,7 @@ export async function handleApiRequest(request) {
 
     return jsonResponse({ error: "API uç noktası bulunamadı." }, 404);
   } catch (error) {
+    if (error instanceof AuthError) return jsonResponse({ error: error.message }, error.status);
     if (error instanceof SqlEditorError) return jsonResponse({ error: error.message }, error.status);
     if (error instanceof ApiError) return jsonResponse({ error: error.message }, error.status);
     if (error instanceof DatabaseConfigurationError) return jsonResponse({ error: error.message }, 503);

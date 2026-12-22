@@ -3,31 +3,34 @@ import test from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { handleApiRequest } from "./api.js";
 import { executeReadQuery, prepareReadQuery } from "./sql-editor.js";
+import { withTestAuth } from "./auth-fixtures.js";
 
 test("SQL endpoint fails closed without a configured admin key and rejects unauthorized requests", async () => {
   const previous = process.env.SQL_ADMIN_TOKEN;
-  const request = (authorization, query = "SELECT 1") => new Request("http://localhost/api/admin/sql", {
-    method: "POST",
-    headers: authorization ? { authorization } : {},
-    body: JSON.stringify({ query }),
+  await withTestAuth(async (cookie) => {
+    const request = (authorization, query = "SELECT 1") => new Request("http://localhost/api/admin/sql", {
+      method: "POST",
+      headers: authorization ? { authorization, cookie } : { cookie },
+      body: JSON.stringify({ query }),
+    });
+    try {
+      delete process.env.SQL_ADMIN_TOKEN;
+      let response = await handleApiRequest(request());
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      process.env.SQL_ADMIN_TOKEN = "test-only-admin-key-not-a-secret-123456";
+      response = await handleApiRequest(request());
+      assert.equal(response.status, 401);
+      response = await handleApiRequest(request("Bearer wrong-key"));
+      assert.equal(response.status, 401);
+      response = await handleApiRequest(request(`Bearer ${process.env.SQL_ADMIN_TOKEN}`, "DELETE FROM tasks"));
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).error, /SELECT/);
+    } finally {
+      if (previous === undefined) delete process.env.SQL_ADMIN_TOKEN;
+      else process.env.SQL_ADMIN_TOKEN = previous;
+    }
   });
-  try {
-    delete process.env.SQL_ADMIN_TOKEN;
-    let response = await handleApiRequest(request());
-    assert.equal(response.status, 503);
-    assert.equal(response.headers.get("cache-control"), "no-store");
-    process.env.SQL_ADMIN_TOKEN = "test-only-admin-key-not-a-secret-123456";
-    response = await handleApiRequest(request());
-    assert.equal(response.status, 401);
-    response = await handleApiRequest(request("Bearer wrong-key"));
-    assert.equal(response.status, 401);
-    response = await handleApiRequest(request(`Bearer ${process.env.SQL_ADMIN_TOKEN}`, "DELETE FROM tasks"));
-    assert.equal(response.status, 400);
-    assert.match((await response.json()).error, /SELECT/);
-  } finally {
-    if (previous === undefined) delete process.env.SQL_ADMIN_TOKEN;
-    else process.env.SQL_ADMIN_TOKEN = previous;
-  }
 });
 
 test("read query preparation allows SELECT/WITH and rejects write commands, batches and excessive input", () => {

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import LoginScreen, { type User } from "./LoginScreen";
 import SqlEditor from "./SqlEditor";
 import ThemePicker from "./ThemePicker";
 
@@ -28,6 +29,8 @@ const navItems: { page: Page; label: string; icon: string }[] = [
   { page: "sql", label: "SQL Editörü", icon: "▦" },
 ];
 
+const UNAUTHORIZED_EVENT = "evdefteri:unauthorized";
+
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   if (!headers.has("content-type")) headers.set("content-type", "application/json");
@@ -37,6 +40,7 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
   });
   const body: unknown = await response.json();
 
+  if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   if (!response.ok) {
     const message = typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"
       ? body.error
@@ -52,6 +56,45 @@ function errorMessage(error: unknown): string {
 }
 
 function App() {
+  const [user, setUser] = useState<User | null | undefined>(undefined);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/me")
+      .then(async (response) => {
+        const body: unknown = await response.json();
+        const loaded = response.ok && typeof body === "object" && body !== null && "user" in body ? body.user as User : null;
+        if (active) setUser(loaded);
+      })
+      .catch(() => { if (active) setUser(null); });
+    const onUnauthorized = () => setUser(null);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => {
+      active = false;
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    };
+  }, []);
+
+  async function logout() {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      window.google?.accounts.id.disableAutoSelect();
+      setUser(null);
+    }
+  }
+
+  if (user === undefined) return <div className="auth-loading" role="status">Yükleniyor...</div>;
+  if (!user) return <LoginScreen onLogin={setUser} />;
+  return <HomeApp user={user} onLogout={logout} />;
+}
+
+function UserAvatar({ user, className = "" }: { user: User; className?: string }) {
+  if (user.picture) return <img className={`avatar avatar-photo ${className}`} src={user.picture} alt="" referrerPolicy="no-referrer" />;
+  return <div className={`avatar avatar-s ${className}`}>{user.name.charAt(0).toLocaleUpperCase("tr-TR")}</div>;
+}
+
+function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [page, setPage] = useState<Page>(() => window.location.hash === "#sql" ? "sql" : "overview");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [shopping, setShopping] = useState<ShoppingItem[]>([]);
@@ -216,9 +259,9 @@ function App() {
             <button onClick={() => setToast("Davet özelliği yakında")}>Eşini davet et <span>→</span></button>
           </div>
           <div className="profile">
-            <div className="avatar avatar-s">S</div>
-            <div className="profile-copy"><strong>Sen</strong><span>Ev yöneticisi</span></div>
-            <button className="more-button" aria-label="Profil seçenekleri">···</button>
+            <UserAvatar user={user} />
+            <div className="profile-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
+            <button className="more-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={onLogout}>⎋</button>
           </div>
         </div>
       </aside>
@@ -229,6 +272,7 @@ function App() {
           <div className="topbar-right">
             <span className="date-label">{today}</span>
             <ThemePicker />
+            <button className="icon-button logout-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={onLogout}>⎋</button>
             <button className="icon-button notification-button" aria-label="Bildirimler" onClick={() => setToast("Yeni bildirimin yok")}>
               ♧<i />
             </button>
@@ -247,7 +291,7 @@ function App() {
               <section className="welcome-row">
                 <div>
                   <p className="eyebrow">{today}</p>
-                  <h1>Merhaba, <span>ev halkı</span> <span className="wave">✳</span></h1>
+                  <h1>Merhaba, <span>{user.name.split(" ")[0]}</span> <span className="wave">✳</span></h1>
                   <p className="welcome-subtitle">Eviniz için güzel bir gün. İşte bugünkü planınız.</p>
                 </div>
                 <button className="primary-button" onClick={() => { setPage("tasks"); document.getElementById("task-input")?.focus(); }}>

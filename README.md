@@ -75,7 +75,19 @@ Arayüz duyarlı genel bakış, görev ve alışveriş listesi ekranlarını iç
 4. `main` dalına her push Production, pull request'ler Preview dağıtımı oluşturur.
 5. Yerel geliştirme için `npx vercel link` ve `npx vercel env pull .env.local --environment development` komutlarını kullanın.
 
-**Güvenlik notu:** Şu an API tek bir ortak ev alanı için çalışıyor ve kullanıcı girişi/üyelik kontrolü henüz yok. Vercel'e dağıtımdan sonra uygulama URL'si herkese açık olabilir; gerçek kişisel veri girmeden önce kimlik doğrulama ve erişim kontrolü eklenmelidir. Depoyu private yapmak, yayımlanan web uygulamasını private yapmaz.
+## Google ile giriş
+
+Uygulama ve API yalnızca izin listesindeki Google hesaplarına açıktır. Tarayıcı, Google'ın resmi "Google ile giriş yap" düğmesinden imzalı bir kimlik bileti (ID token) alır. Sunucu bileti Google'ın açık anahtarlarıyla doğrular; imza, `aud` (client ID), `iss`, süre ve doğrulanmış e-posta kontrollerinden sonra e-postayı `ALLOWED_EMAILS` listesinde arar. Başarılı girişte 30 gün geçerli, HMAC ile imzalı, `HttpOnly` + `SameSite=Lax` (HTTPS'te `Secure`) bir oturum çerezi yazılır. Görev, alışveriş ve SQL editörü uç noktaları oturum ister. Ayarlar eksikse bu uç noktalar 503 döner (kapalı kalır). Bir e-posta listeden çıkarılırsa mevcut oturumu da geçersiz olur.
+
+Gerekli sunucu değişkenleri (Vercel → Settings → Environment Variables; `VITE_` öneki kullanmayın):
+
+- `GOOGLE_CLIENT_ID`: Google Cloud Console'daki Web OAuth istemcisinin client ID'si (gizli değildir). Client secret **kullanılmaz**; hiçbir yere eklemeyin.
+- `ALLOWED_EMAILS`: Virgülle ayrılmış izinli Gmail adresleri, örn. `ben@gmail.com,esim@gmail.com`.
+- `SESSION_SECRET`: En az 32 karakterlik rastgele gizli değer (örn. `openssl rand -hex 32`). Değiştirmek tüm oturumları kapatır.
+
+Google Cloud Console'da OAuth istemcisinin **Authorized JavaScript origins** listesine uygulama adreslerini (örn. `https://evdefteri-besinci.vercel.app`, `https://evdefteri.vercel.app`) ve yerel geliştirme için `http://localhost:5173` ekleyin. Redirect URI gerekmez. OAuth onay ekranı "Testing" modundaysa giriş yapacak hesapları **Test users** listesine ekleyin. Yerelde aynı değişkenleri `.env.local` dosyasına koyup uygulamayı `http://localhost:5173` adresinden açın.
+
+Şu an tek bir ortak ev alanı vardır; izinli tüm hesaplar aynı verileri görür.
 
 ## SQL editörü (yönetici)
 
@@ -85,4 +97,4 @@ Yerelde aynı değişkeni Git dışında tutulan `.env.local` dosyasına ekleyin
 
 Yalnızca tek bir `SELECT` veya `WITH` sorgusu desteklenir. Sorgu içindeki noktalı virgüller (metin sabitleri dahil) kabul edilmez; sonda bir noktalı virgül kullanılabilir. Sunucu sorguyu PostgreSQL'in **read-only transaction** modunda, 5 saniyelik sorgu ve 1 saniyelik kilit bekleme sınırıyla çalıştırır. Sonuç en fazla 200 satır ve 512 KB olabilir; uzun hücreler ekranda 1000 karakterde kısaltılır. INSERT/UPDATE/DELETE/DDL işlemleri desteklenmez.
 
-Bu araç ağ filtrelerini aşmaz ve genel uygulama için kullanıcı/ev halkı yetkilendirmesinin yerini tutmaz. Henüz canlı veritabanında sorgu doğrulaması yapılmadı; yerel testlerde Neon HTTP yanıtları simüle edilir.
+Editör, Google ile giriş yapılmış bir oturuma ek olarak bu anahtarı ister. Bu araç ağ filtrelerini aşmaz. Henüz canlı veritabanında sorgu doğrulaması yapılmadı; yerel testlerde Neon HTTP yanıtları simüle edilir.
