@@ -10,10 +10,34 @@ const PUSH_HOSTS = [
   /^([a-z0-9-]+\.)*notify\.windows\.com$/,
 ];
 
+function cleanKey(value, name) {
+  return (value ?? "").trim().replace(new RegExp(`^${name}\\s*=\\s*`), "").replace(/^["']|["']$/g, "").trim();
+}
+
+// Returns null when push is not configured, or { error } when the keys are present but unusable.
 export function pushConfig() {
-  const publicKey = process.env.VAPID_PUBLIC_KEY?.trim() ?? "";
-  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim() ?? "";
+  const publicKey = cleanKey(process.env.VAPID_PUBLIC_KEY, "VAPID_PUBLIC_KEY");
+  const privateKey = cleanKey(process.env.VAPID_PRIVATE_KEY, "VAPID_PRIVATE_KEY");
   if (!publicKey || !privateKey) return null;
+
+  const publicBytes = Buffer.from(publicKey, "base64url");
+  const privateBytes = Buffer.from(privateKey, "base64url");
+  if (!/^[A-Za-z0-9_-]+$/.test(publicKey) || publicBytes.length !== 65 || publicBytes[0] !== 4) {
+    return { error: "VAPID_PUBLIC_KEY geçersiz. npm run vapid çıktısındaki değeri, başındaki VAPID_PUBLIC_KEY= kısmı olmadan girin." };
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(privateKey) || privateBytes.length !== 32) {
+    return { error: "VAPID_PRIVATE_KEY geçersiz. npm run vapid çıktısındaki değeri, başındaki VAPID_PRIVATE_KEY= kısmı olmadan girin." };
+  }
+  try {
+    const ecdh = createECDH("prime256v1");
+    ecdh.setPrivateKey(privateBytes);
+    if (!ecdh.getPublicKey().equals(publicBytes)) {
+      return { error: "VAPID anahtarları birbiriyle eşleşmiyor. İkisini de aynı npm run vapid çıktısından girin." };
+    }
+  } catch {
+    return { error: "VAPID_PRIVATE_KEY geçersiz." };
+  }
+
   const firstEmail = (process.env.ALLOWED_EMAILS ?? "").split(",")[0]?.trim();
   const subject = process.env.VAPID_SUBJECT?.trim() || (firstEmail ? `mailto:${firstEmail}` : "mailto:admin@example.com");
   return { publicKey, privateKey, subject };
@@ -22,6 +46,7 @@ export function pushConfig() {
 export function requirePushConfig() {
   const config = pushConfig();
   if (!config) throw new ApiError(503, "Bildirimler yapılandırılmamış. VAPID_PUBLIC_KEY ve VAPID_PRIVATE_KEY gerekli.");
+  if (config.error) throw new ApiError(503, config.error);
   return config;
 }
 
@@ -142,6 +167,10 @@ export async function deletePushSubscription(sql, householdId, email, endpoint) 
 export async function notifyMember(sql, householdId, email, message) {
   const config = pushConfig();
   if (!config || !email) return 0;
+  if (config.error) {
+    console.error("Bildirim gönderilemedi:", config.error);
+    return 0;
+  }
   try {
     const subscriptions = await sql`
       SELECT endpoint, p256dh, auth FROM push_subscriptions

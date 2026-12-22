@@ -356,6 +356,7 @@ h1 > span:first-child { color: var(--accent-fg); font-style: italic; }
 .panel-text { margin: 0 0 14px; color: var(--ink-soft); font-size: 14px; line-height: 1.55; }
 .panel-text p { margin: 0 0 8px; }
 .panel-text ol { margin: 0; padding-left: 20px; }
+.panel-error { margin: 0 0 12px; }
 .panel-button { width: 100%; min-height: 42px; margin-top: 8px; border: 0; border-radius: 99px; background: var(--surface-soft); color: var(--ink-soft); font-size: 14px; font-weight: 800; }
 .panel-button.primary { background: var(--accent); color: var(--on-accent); }
 .theme-current { margin: 14px 0 0; color: var(--ink-soft); font-size: 13px; font-weight: 700; text-align: center; }

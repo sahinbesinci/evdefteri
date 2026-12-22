@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createECDH, createPublicKey, verify } from "node:crypto";
 import test from "node:test";
-import { encryptPayload, generateVapidKeys, parseSubscription, vapidAuthorization } from "./push.js";
+import { encryptPayload, generateVapidKeys, parseSubscription, pushConfig, vapidAuthorization } from "./push.js";
 
 test("payload encryption matches the RFC 8291 test vector", () => {
   const sender = createECDH("prime256v1");
@@ -43,4 +43,25 @@ test("only https endpoints of known push services are accepted", () => {
   assert.throws(() => parseSubscription({ endpoint: "http://fcm.googleapis.com/x", keys }), { status: 400 });
   assert.throws(() => parseSubscription({ endpoint: "https://fcm.googleapis.com.evil.example/x", keys }), { status: 400 });
   assert.throws(() => parseSubscription({ endpoint: "https://fcm.googleapis.com/x", keys: { ...keys, auth: "kısa" } }), { status: 400 });
+});
+
+test("VAPID keys are cleaned of pasted prefixes and quotes, and mismatched or malformed keys are reported", () => {
+  const previous = { pub: process.env.VAPID_PUBLIC_KEY, priv: process.env.VAPID_PRIVATE_KEY };
+  const keys = generateVapidKeys();
+  const other = generateVapidKeys();
+  try {
+    process.env.VAPID_PUBLIC_KEY = ` VAPID_PUBLIC_KEY=${keys.publicKey}`;
+    process.env.VAPID_PRIVATE_KEY = `"${keys.privateKey}"`;
+    assert.equal(pushConfig().publicKey, keys.publicKey);
+    assert.equal(pushConfig().privateKey, keys.privateKey);
+
+    process.env.VAPID_PRIVATE_KEY = other.privateKey;
+    assert.match(pushConfig().error, /eşleşmiyor/);
+
+    process.env.VAPID_PUBLIC_KEY = "abc";
+    assert.match(pushConfig().error, /VAPID_PUBLIC_KEY/);
+  } finally {
+    if (previous.pub === undefined) delete process.env.VAPID_PUBLIC_KEY; else process.env.VAPID_PUBLIC_KEY = previous.pub;
+    if (previous.priv === undefined) delete process.env.VAPID_PRIVATE_KEY; else process.env.VAPID_PRIVATE_KEY = previous.priv;
+  }
 });

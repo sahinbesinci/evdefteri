@@ -16,6 +16,25 @@ function isIosBrowserTab(): boolean {
   return ios && !standalone;
 }
 
+async function workerRegistration(): Promise<ServiceWorkerRegistration> {
+  const existing = await navigator.serviceWorker.getRegistration("/");
+  if (!existing) await navigator.serviceWorker.register("/sw.js");
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("Bildirim servisi (service worker) başlatılamadı. Sayfayı yenileyip tekrar deneyin.")), 10_000)),
+  ]);
+}
+
+function describeError(error: unknown, fallback: string): string {
+  if (!(error instanceof Error)) return fallback;
+  if (error.name === "NotAllowedError") return "Bildirim izni verilmedi. Tarayıcı ayarlarından izin verip tekrar deneyin.";
+  if (error.name === "InvalidAccessError" || /applicationServerKey/i.test(error.message)) {
+    return "Sunucudaki bildirim anahtarı tarayıcı tarafından reddedildi. VAPID_PUBLIC_KEY değerini kontrol edin.";
+  }
+  if (error.name === "AbortError") return "Tarayıcının bildirim servisine kayıt olunamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.";
+  return error.message || fallback;
+}
+
 async function readError(response: Response): Promise<string> {
   try {
     const body: unknown = await response.json();
@@ -32,6 +51,7 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [configError, setConfigError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -51,11 +71,24 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
       if (!active) return;
       setPublicKey(config.publicKey);
       if (Notification.permission === "denied") return setStatus("denied");
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await workerRegistration();
       const subscription = await registration.pushManager.getSubscription();
-      if (active) setStatus(subscription && Notification.permission === "granted" ? "on" : "off");
+      const enabled = Boolean(subscription) && Notification.permission === "granted";
+      if (enabled && subscription) {
+        const response = await fetch("/api/push/subscriptions", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ subscription: subscription.toJSON() }),
+        });
+        if (!response.ok && active) setError(await readError(response));
+      }
+      if (active) setStatus(enabled ? "on" : "off");
     }
-    detect().catch(() => { if (active) setStatus("unsupported"); });
+    detect().catch((detectError) => {
+      if (!active) return;
+      setError(describeError(detectError, "Bildirim durumu okunamadı."));
+      setStatus("off");
+    });
     return () => { active = false; };
   }, []);
 
@@ -78,13 +111,14 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
   async function enable() {
     if (!publicKey) return;
     setBusy(true);
+    setError("");
     try {
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
         setStatus(permission === "denied" ? "denied" : "off");
         return;
       }
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await workerRegistration();
       const existing = await registration.pushManager.getSubscription();
       if (existing) await existing.unsubscribe();
       const subscription = await registration.pushManager.subscribe({
@@ -102,8 +136,8 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
       }
       setStatus("on");
       onMessage("Bildirimler bu cihazda açıldı");
-    } catch (error) {
-      onMessage(error instanceof Error ? error.message : "Bildirimler açılamadı.");
+    } catch (enableError) {
+      setError(describeError(enableError, "Bildirimler açılamadı."));
     } finally {
       setBusy(false);
     }
@@ -112,7 +146,7 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
   async function disable() {
     setBusy(true);
     try {
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await workerRegistration();
       const subscription = await registration.pushManager.getSubscription();
       if (subscription) {
         await fetch("/api/push/subscriptions", {
@@ -124,6 +158,8 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
       }
       setStatus("off");
       onMessage("Bildirimler bu cihazda kapatıldı");
+    } catch (disableError) {
+      setError(describeError(disableError, "Bildirimler kapatılamadı."));
     } finally {
       setBusy(false);
     }
@@ -131,13 +167,15 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
 
   async function sendTest() {
     setBusy(true);
+    setError("");
     try {
       const response = await fetch("/api/push/test", { method: "POST" });
       if (!response.ok) throw new Error(await readError(response));
       const { delivered } = await response.json() as { delivered: number };
-      onMessage(delivered > 0 ? `Test bildirimi ${delivered} cihaza gönderildi` : "Bildirim gönderilemedi; bildirimleri yeniden açmayı deneyin");
-    } catch (error) {
-      onMessage(error instanceof Error ? error.message : "Test bildirimi gönderilemedi.");
+      if (delivered > 0) onMessage(`Test bildirimi ${delivered} cihaza gönderildi`);
+      else setError("Bildirim hiçbir cihaza ulaştırılamadı. Bu cihazda bildirimleri kapatıp yeniden açmayı deneyin.");
+    } catch (testError) {
+      setError(describeError(testError, "Test bildirimi gönderilemedi."));
     } finally {
       setBusy(false);
     }
@@ -158,6 +196,7 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
         <div className="theme-panel notification-panel" id="notification-panel" role="dialog" aria-label="Bildirim ayarları">
           <p className="theme-panel-title">Bildirimler</p>
           {status === "loading" && <p className="panel-text">Kontrol ediliyor...</p>}
+          {error && <p className="login-error panel-error" role="alert">{error}</p>}
           {status === "unsupported" && <p className="panel-text">Bu tarayıcı anlık bildirimleri desteklemiyor. Chrome, Edge, Firefox veya Safari'nin güncel sürümünü deneyin.</p>}
           {status === "ios-install" && (
             <div className="panel-text">
