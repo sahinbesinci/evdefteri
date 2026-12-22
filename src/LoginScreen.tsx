@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import HouseLogo from "./HouseLogo";
 import ThemePicker from "./ThemePicker";
 
 export type User = {
@@ -113,7 +114,7 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
     <main className="login-screen">
       <div className="login-theme"><ThemePicker /></div>
       <section className="login-card" aria-labelledby="login-title">
-        <span className="brand-mark login-mark">e</span>
+        <span className="brand-mark login-mark"><HouseLogo size={32} /></span>
         <p className="eyebrow">Ev Defteri</p>
         <h1 id="login-title">Hoş geldiniz <span className="wave">✿</span></h1>
         <p className="login-copy">Ortak planlarınıza ulaşmak için Google hesabınızla giriş yapın. Yalnızca davet edilen hesaplar girebilir.</p>

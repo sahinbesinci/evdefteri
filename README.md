@@ -89,6 +89,10 @@ Google Cloud Console'da OAuth istemcisinin **Authorized JavaScript origins** lis
 
 Şu an tek bir ortak ev alanı vardır; izinli tüm hesaplar aynı verileri görür.
 
+## Ev halkı ve görev atama
+
+Ev halkı `ALLOWED_EMAILS` listesidir; giriş yapan kişinin adı ve Google fotoğrafı `household_members` tablosuna kaydedilir ve avatarlarda kullanılır. Görev eklerken sorumlu kişi seçilir (varsayılan: kendiniz). Kendinize eklediğiniz görev doğrudan aktiftir; başkasına atanan görev **onay bekler** ve yalnızca atanan kişi kabul veya reddedebilir. Yalnızca kabul edilmiş görevler tamamlanabilir. Reddedilen görevi ekleyen kişi "Kendime al" ile üstlenebilir; yeniden atama onay durumunu baştan hesaplar. Veritabanında `tasks.owner` sorumlu kişiyi, `created_by` ekleyeni, `approval` (`pending`/`accepted`/`declined`) onay durumunu tutar.
+
 ## SQL editörü (yönetici)
 
 Menüden **SQL Editörü** veya `/#sql` adresini açın. Önce Vercel Project Settings → Environment Variables bölümünde **yalnızca sunucu tarafı** `SQL_ADMIN_TOKEN` tanımlayıp yeniden dağıtın. En az 32, en fazla 256 karakterlik rastgele bir anahtar kullanın; `VITE_` öneki kullanmayın. Anahtarı Git'e veya sohbete koymayın. Tanımlı değilse editör API'si kapalıdır.

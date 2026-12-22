@@ -10,15 +10,11 @@ import {
   verifyGoogleCredential,
 } from "./auth.js";
 import { DatabaseConfigurationError, ensureDatabase } from "./database.js";
+import { ApiError } from "./errors.js";
 import { listMembers, upsertMember } from "./members.js";
 import { executeReadQuery, requireSqlAdmin, SqlEditorError } from "./sql-editor.js";
+import { decideApproval, ensureCanComplete, initialApproval, resolveAssignee } from "./tasks.js";
 
-class ApiError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return Response.json(body, { status, headers: { "cache-control": "no-store", ...extraHeaders } });
@@ -112,7 +108,7 @@ export async function handleApiRequest(request) {
     if (route === "/tasks" && request.method === "GET") {
       const { sql, householdId } = await ensureDatabase();
       const tasks = await sql`
-        SELECT id, title, due, owner, done
+        SELECT id, title, due, owner AS assignee, created_by AS "createdBy", approval, done
         FROM tasks
         WHERE household_id = ${householdId}
         ORDER BY created_at DESC
@@ -124,26 +120,64 @@ export async function handleApiRequest(request) {
       const body = objectBody(await readJson(request));
       const title = requiredText(body.title, "Görev", 160);
       const due = body.due === undefined ? "Bugün" : requiredText(body.due, "Tarih", 80);
+      const assignee = resolveAssignee(body.assignee, user, authConfig().allowedEmails);
+
       const { sql, householdId } = await ensureDatabase();
       const [task] = await sql`
-        INSERT INTO tasks (id, household_id, title, due, owner)
-        VALUES (${randomUUID()}, ${householdId}, ${title}, ${due}, ${user.email})
-        RETURNING id, title, due, owner, done
+        INSERT INTO tasks (id, household_id, title, due, owner, created_by, approval)
+        VALUES (${randomUUID()}, ${householdId}, ${title}, ${due}, ${assignee}, ${user.email}, ${initialApproval(assignee, user)})
+        RETURNING id, title, due, owner AS assignee, created_by AS "createdBy", approval, done
       `;
       return jsonResponse(task, 201);
+    }
+
+    const taskApprovalMatch = route.match(/^\/tasks\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/approval$/i);
+    if (taskApprovalMatch && request.method === "POST") {
+      const body = objectBody(await readJson(request));
+      const { sql, householdId } = await ensureDatabase();
+      const [current] = await sql`
+        SELECT owner AS assignee, approval FROM tasks
+        WHERE id = ${taskApprovalMatch[1]} AND household_id = ${householdId}
+      `;
+      if (!current) throw new ApiError(404, "Görev bulunamadı.");
+      const decision = decideApproval(current, user, body.decision);
+      const [task] = await sql`
+        UPDATE tasks SET approval = ${decision}
+        WHERE id = ${taskApprovalMatch[1]} AND household_id = ${householdId} AND approval = 'pending'
+        RETURNING id, title, due, owner AS assignee, created_by AS "createdBy", approval, done
+      `;
+      if (!task) throw new ApiError(409, "Bu görev için onay beklenmiyor.");
+      return jsonResponse(task);
     }
 
     const taskMatch = route.match(/^\/tasks\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i);
     if (taskMatch && request.method === "PATCH") {
       const body = objectBody(await readJson(request));
-      if (typeof body.done !== "boolean") throw new ApiError(400, "done alanı true veya false olmalı.");
       const { sql, householdId } = await ensureDatabase();
+
+      if (body.assignee !== undefined) {
+        const assignee = resolveAssignee(body.assignee, user, authConfig().allowedEmails);
+        const [task] = await sql`
+          UPDATE tasks SET owner = ${assignee}, approval = ${initialApproval(assignee, user)}, done = FALSE
+          WHERE id = ${taskMatch[1]} AND household_id = ${householdId}
+          RETURNING id, title, due, owner AS assignee, created_by AS "createdBy", approval, done
+        `;
+        if (!task) throw new ApiError(404, "Görev bulunamadı.");
+        return jsonResponse(task);
+      }
+
+      if (typeof body.done !== "boolean") throw new ApiError(400, "done alanı true veya false olmalı.");
+      const [current] = await sql`
+        SELECT approval FROM tasks WHERE id = ${taskMatch[1]} AND household_id = ${householdId}
+      `;
+      if (!current) throw new ApiError(404, "Görev bulunamadı.");
+      ensureCanComplete(current);
       const [task] = await sql`
         UPDATE tasks SET done = ${body.done}
-        WHERE id = ${taskMatch[1]} AND household_id = ${householdId}
-        RETURNING id, title, due, owner, done
+        WHERE id = ${taskMatch[1]} AND household_id = ${householdId} AND approval = 'accepted'
+        RETURNING id, title, due, owner AS assignee, created_by AS "createdBy", approval, done
       `;
-      if (!task) throw new ApiError(404, "Görev bulunamadı.");
+      if (!task) throw new ApiError(409, "Görev tamamlanmadan önce kabul edilmeli.");
       return jsonResponse(task);
     }
 

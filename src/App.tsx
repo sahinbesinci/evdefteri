@@ -1,26 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
+import HouseLogo from "./HouseLogo";
 import LoginScreen, { type User } from "./LoginScreen";
+import { findMember, firstName, MemberAvatar, MemberStack, possessive, type Member } from "./members";
 import SqlEditor from "./SqlEditor";
 import ThemePicker from "./ThemePicker";
-
-type Task = {
-  id: string;
-  title: string;
-  due: string;
-  owner: string;
-  done: boolean;
-};
+import { AssigneePicker, TaskRow, type Task, type TaskActions } from "./tasks";
 
 type ShoppingItem = {
   id: string;
   name: string;
   done: boolean;
-};
-
-type Member = {
-  email: string;
-  name: string | null;
-  picture: string | null;
 };
 
 type Page = "overview" | "tasks" | "shopping" | "upcoming" | "sql";
@@ -95,43 +84,6 @@ function App() {
   return <HomeApp user={user} onLogout={logout} />;
 }
 
-function memberLabel(member: Pick<Member, "email" | "name">): string {
-  return member.name ?? member.email;
-}
-
-function initials(text: string, max = 1): string {
-  return text
-    .split(/[\s@._-]+/)
-    .filter(Boolean)
-    .slice(0, max)
-    .map((part) => part.charAt(0).toLocaleUpperCase("tr-TR"))
-    .join("");
-}
-
-function MemberAvatar({ member, index = 0, className = "", highlight = false }: {
-  member: Member;
-  index?: number;
-  className?: string;
-  highlight?: boolean;
-}) {
-  const label = memberLabel(member);
-  const classes = `avatar ${index % 2 === 0 ? "avatar-s" : "avatar-e"} ${highlight ? "avatar-me" : ""} ${className}`;
-  if (member.picture) {
-    return <img className={`${classes} avatar-photo`} src={member.picture} alt={label} title={label} referrerPolicy="no-referrer" />;
-  }
-  return <div className={classes} title={label} role="img" aria-label={label}>{initials(label)}</div>;
-}
-
-function MemberStack({ members, currentEmail, small = false }: { members: Member[]; currentEmail?: string; small?: boolean }) {
-  return (
-    <div className={`avatar-pair ${small ? "small" : ""}`} aria-label={`Ev halkı: ${members.map(memberLabel).join(", ")}`}>
-      {members.map((member, index) => (
-        <MemberAvatar key={member.email} member={member} index={index} highlight={member.email === currentEmail} />
-      ))}
-    </div>
-  );
-}
-
 function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [page, setPage] = useState<Page>(() => window.location.hash === "#sql" ? "sql" : "overview");
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -140,10 +92,15 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [isLoading, setIsLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [taskDraft, setTaskDraft] = useState("");
+  const [taskAssignee, setTaskAssignee] = useState(user.email);
+  const [taskFilter, setTaskFilter] = useState<string>("all");
   const [shoppingDraft, setShoppingDraft] = useState("");
   const [toast, setToast] = useState("");
 
-  const pendingTasks = tasks.filter((task) => !task.done);
+  const pendingTasks = tasks.filter((task) => !task.done && task.approval !== "declined");
+  const awaitingMe = tasks.filter((task) => task.approval === "pending" && task.assignee === user.email);
+  const overviewTasks = tasks.filter((task) => !awaitingMe.includes(task)).slice(0, 4);
+  const filteredTasks = taskFilter === "all" ? tasks : tasks.filter((task) => task.assignee === taskFilter);
   const pendingShopping = shopping.filter((item) => !item.done);
   const today = new Intl.DateTimeFormat("tr-TR", {
     weekday: "long",
@@ -198,12 +155,12 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
     try {
       const task = await apiRequest<Task>("/tasks", {
         method: "POST",
-        body: JSON.stringify({ title, due: "Bugün" }),
+        body: JSON.stringify({ title, due: "Bugün", assignee: taskAssignee }),
       });
       setTasks((current) => [task, ...current]);
       setTaskDraft("");
       setApiError(null);
-      setToast("Görev eklendi");
+      setToast(task.approval === "pending" ? `Görev ${firstName(findMember(members, task.assignee).member)} onayına gönderildi` : "Görev eklendi");
     } catch (error) {
       setApiError(errorMessage(error));
     }
@@ -227,20 +184,45 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
     }
   }
 
-  async function toggleTask(id: string) {
-    const task = tasks.find((current) => current.id === id);
-    if (!task) return;
+  async function updateTask(task: Task, path: string, init: RequestInit, message?: string) {
     try {
-      const updatedTask = await apiRequest<Task>(`/tasks/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ done: !task.done }),
-      });
-      setTasks((current) => current.map((currentTask) => currentTask.id === id ? updatedTask : currentTask));
+      const updatedTask = await apiRequest<Task>(path, init);
+      setTasks((current) => current.map((currentTask) => currentTask.id === task.id ? updatedTask : currentTask));
       setApiError(null);
+      if (message) setToast(message);
     } catch (error) {
       setApiError(errorMessage(error));
     }
   }
+
+  const taskActions: TaskActions = {
+    onToggle: (task) => updateTask(task, `/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ done: !task.done }) }),
+    onDecide: (task, decision) => updateTask(
+      task,
+      `/tasks/${task.id}/approval`,
+      { method: "POST", body: JSON.stringify({ decision }) },
+      decision === "accepted" ? "Görevi kabul ettin" : "Görevi reddettin",
+    ),
+    onTakeOver: (task) => updateTask(
+      task,
+      `/tasks/${task.id}`,
+      { method: "PATCH", body: JSON.stringify({ assignee: user.email }) },
+      "Görevi üstlendin",
+    ),
+  };
+
+  const taskComposer = (
+    <form className="task-composer" onSubmit={addTask}>
+      <div className="inline-add">
+        <span className="add-plus">＋</span>
+        <input id="task-input" value={taskDraft} onChange={(event) => setTaskDraft(event.target.value)} placeholder="Yeni bir görev ekle..." aria-label="Yeni görev" />
+        {taskDraft.trim() && <button type="submit">Ekle</button>}
+      </div>
+      <AssigneePicker members={members} currentEmail={user.email} value={taskAssignee} onChange={setTaskAssignee} />
+    </form>
+  );
+
+  const renderTask = (task: Task) => <TaskRow key={task.id} task={task} members={members} currentEmail={user.email} actions={taskActions} />;
 
   async function toggleShoppingItem(id: string) {
     const item = shopping.find((current) => current.id === id);
@@ -267,13 +249,13 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
     <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); openPage("overview"); }}>
-          <span className="brand-mark">e</span>
+          <span className="brand-mark"><HouseLogo size={22} /></span>
           <span>ev defteri<span className="brand-period">.</span></span>
         </a>
 
         <div className="home-switcher">
-          <div className="home-icon home-monogram" aria-hidden="true">{members.map((member) => initials(memberLabel(member))).join("").slice(0, 3)}</div>
-          <div className="home-copy"><strong>Bizim Ev</strong><span>{members.map((member) => memberLabel(member).split(" ")[0]).join(" & ")}</span></div>
+          <MemberStack members={members} className="home-members" />
+          <div className="home-copy"><strong>Bizim Ev</strong><span>{members.map((member) => firstName(member)).join(" & ")}</span></div>
           <span className="switch-chevron">⌄</span>
         </div>
 
@@ -300,7 +282,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
             <button onClick={() => setToast("Davet özelliği yakında")}>Eşini davet et <span>→</span></button>
           </div>
           <div className="profile">
-            <MemberAvatar member={{ email: user.email, name: user.name, picture: user.picture }} index={Math.max(0, members.findIndex((member) => member.email === user.email))} />
+            <MemberAvatar member={findMember(members, user.email).member} index={findMember(members, user.email).index} />
             <div className="profile-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
             <button className="more-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={onLogout}>⎋</button>
           </div>
@@ -356,19 +338,24 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
                 </article>
               </section>
 
+              {awaitingMe.length > 0 && (
+                <section className="panel approval-panel" aria-label="Onayını bekleyen görevler">
+                  <div className="panel-heading">
+                    <div><div className="panel-title-row"><span className="section-dot green-dot" /><h2>Onayını bekleyen görevler</h2></div><p>Sana atanan görevleri kabul et ya da reddet</p></div>
+                  </div>
+                  <div className="task-list">{awaitingMe.map(renderTask)}</div>
+                </section>
+              )}
+
               <section className="dashboard-grid">
                 <article className="panel tasks-panel">
                   <div className="panel-heading">
                     <div><div className="panel-title-row"><span className="section-dot green-dot" /><h2>Bugünün görevleri</h2></div><p>Birlikte halledilecek küçük işler</p></div>
                     <button className="text-button" onClick={() => setPage("tasks")}>Tümünü gör <span>→</span></button>
                   </div>
-                  <form className="inline-add" onSubmit={addTask}>
-                    <span className="add-plus">＋</span>
-                    <input id="task-input" value={taskDraft} onChange={(event) => setTaskDraft(event.target.value)} placeholder="Yeni bir görev ekle..." aria-label="Yeni görev" />
-                    {taskDraft.trim() && <button type="submit">Ekle</button>}
-                  </form>
+                  {taskComposer}
                   <div className="task-list">
-                    {tasks.slice(0, 4).map((task) => <TaskRow key={task.id} task={task} members={members} onToggle={toggleTask} />)}
+                    {overviewTasks.map(renderTask)}
                     {!isLoading && tasks.length === 0 && <p className="empty-state">Henüz görev yok. İlk görevinizi ekleyin.</p>}
                   </div>
                   <div className="panel-footer"><span className="footer-check">✓</span> {pendingTasks.length === 0 ? "Harika, tüm görevler tamamlandı!" : `${pendingTasks.length} görev kaldı`}</div>
@@ -406,9 +393,19 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
               </div>
               <article className="panel">
                 <div className="panel-heading"><div><div className="panel-title-row"><span className="section-dot green-dot" /><h2>Tüm görevler</h2></div><p>{pendingTasks.length} tamamlanmamış görev</p></div></div>
-                <form className="inline-add" onSubmit={addTask}><span className="add-plus">＋</span><input id="task-input" value={taskDraft} onChange={(event) => setTaskDraft(event.target.value)} placeholder="Yeni bir görev ekle..." aria-label="Yeni görev" />{taskDraft.trim() && <button type="submit">Ekle</button>}</form>
-                <div className="task-list">{tasks.map((task) => <TaskRow key={task.id} task={task} members={members} onToggle={toggleTask} />)}</div>
-                {tasks.length === 0 && <p className="empty-state">Henüz görev yok. Bir tane ekleyerek başlayın.</p>}
+                {taskComposer}
+                {members.length > 1 && (
+                  <div className="task-filter" role="tablist" aria-label="Görev filtresi">
+                    <button role="tab" aria-selected={taskFilter === "all"} className={taskFilter === "all" ? "selected" : ""} onClick={() => setTaskFilter("all")}>Tümü</button>
+                    {members.map((member) => (
+                      <button role="tab" key={member.email} aria-selected={taskFilter === member.email} className={taskFilter === member.email ? "selected" : ""} onClick={() => setTaskFilter(member.email)}>
+                        {member.email === user.email ? "Benim" : possessive(firstName(member))}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="task-list">{filteredTasks.map(renderTask)}</div>
+                {filteredTasks.length === 0 && <p className="empty-state">{tasks.length === 0 ? "Henüz görev yok. Bir tane ekleyerek başlayın." : "Bu filtrede görev yok."}</p>}
               </article>
             </section>
           )}
@@ -448,20 +445,6 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
         ))}
       </nav>
       {toast && <div className="toast" role="status">{toast}</div>}
-    </div>
-  );
-}
-
-function TaskRow({ task, members, onToggle }: { task: Task; members: Member[]; onToggle: (id: string) => void }) {
-  const ownerIndex = members.findIndex((member) => member.email === task.owner);
-  const owner = ownerIndex >= 0 ? members[ownerIndex] : { email: task.owner, name: null, picture: null };
-  return (
-    <div className={`task-row ${task.done ? "is-done" : ""}`}>
-      <button className={`check-button ${task.done ? "checked" : ""}`} onClick={() => onToggle(task.id)} aria-label={task.done ? "Görevi tamamlanmadı olarak işaretle" : "Görevi tamamlandı olarak işaretle"}>
-        {task.done && <span>✓</span>}
-      </button>
-      <div className="task-copy"><strong>{task.title}</strong><span>{task.due}</span></div>
-      <MemberAvatar member={owner} index={Math.max(0, ownerIndex)} className="task-avatar" />
     </div>
   );
 }

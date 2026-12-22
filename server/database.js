@@ -32,6 +32,10 @@ async function initializeSchema(client) {
   `;
   // Older databases restricted owner to the 'S'/'E' placeholders; owners are now member emails.
   await client`ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_owner_check`;
+  // owner is the assignee; created_by and approval support assigning tasks to each other.
+  await client`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by TEXT`;
+  await client`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS approval TEXT NOT NULL DEFAULT 'accepted'`;
+  await client`UPDATE tasks SET created_by = owner WHERE created_by IS NULL`;
   await client`
     CREATE TABLE IF NOT EXISTS household_members (
       household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
