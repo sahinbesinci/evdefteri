@@ -16,7 +16,7 @@ async function initializeSchema(client) {
   `;
   await client`
     INSERT INTO households (id, name)
-    VALUES ('${householdId}', 'Bizim Ev')
+    VALUES (${householdId}, 'Bizim Ev')
     ON CONFLICT (id) DO NOTHING
   `;
   await client`
