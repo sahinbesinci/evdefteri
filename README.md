@@ -74,3 +74,13 @@ Arayüz duyarlı genel bakış, görev ve alışveriş listesi ekranlarını iç
 5. Yerel geliştirme için `npx vercel link` ve `npx vercel env pull .env.local --environment development` komutlarını kullanın.
 
 **Güvenlik notu:** Şu an API tek bir ortak ev alanı için çalışıyor ve kullanıcı girişi/üyelik kontrolü henüz yok. Vercel'e dağıtımdan sonra uygulama URL'si herkese açık olabilir; gerçek kişisel veri girmeden önce kimlik doğrulama ve erişim kontrolü eklenmelidir. Depoyu private yapmak, yayımlanan web uygulamasını private yapmaz.
+
+## SQL editörü (yönetici)
+
+Menüden **SQL Editörü** veya `/#sql` adresini açın. Önce Vercel Project Settings → Environment Variables bölümünde **yalnızca sunucu tarafı** `SQL_ADMIN_TOKEN` tanımlayıp yeniden dağıtın. En az 32, en fazla 256 karakterlik rastgele bir anahtar kullanın; `VITE_` öneki kullanmayın. Anahtarı Git'e veya sohbete koymayın. Tanımlı değilse editör API'si kapalıdır.
+
+Yerelde aynı değişkeni Git dışında tutulan `.env.local` dosyasına ekleyin. Editör anahtarı yalnızca sayfa belleğinde tutulur; sayfadan ayrılınca temizlenir. Sorgular ve sonuçlar tarayıcı depolamasına kaydedilmez. İşiniz bittiğinde **Anahtarı ve sonuçları temizle** düğmesini kullanın. Anahtarı yenilemek için sunucu değişkenini değiştirip yeniden dağıtın.
+
+Yalnızca tek bir `SELECT` veya `WITH` sorgusu desteklenir. Sorgu içindeki noktalı virgüller (metin sabitleri dahil) kabul edilmez; sonda bir noktalı virgül kullanılabilir. Sunucu sorguyu PostgreSQL'in **read-only transaction** modunda, 5 saniyelik sorgu ve 1 saniyelik kilit bekleme sınırıyla çalıştırır. Sonuç en fazla 200 satır ve 512 KB olabilir; uzun hücreler ekranda 1000 karakterde kısaltılır. INSERT/UPDATE/DELETE/DDL işlemleri desteklenmez.
+
+Bu araç ağ filtrelerini aşmaz ve genel uygulama için kullanıcı/ev halkı yetkilendirmesinin yerini tutmaz. Henüz canlı veritabanında sorgu doğrulaması yapılmadı; yerel testlerde Neon HTTP yanıtları simüle edilir.

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseConfigurationError, ensureDatabase } from "./database.js";
+import { executeReadQuery, requireSqlAdmin, SqlEditorError } from "./sql-editor.js";
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -9,7 +10,7 @@ class ApiError extends Error {
 }
 
 function jsonResponse(body, status = 200) {
-  return Response.json(body, { status });
+  return Response.json(body, { status, headers: { "cache-control": "no-store" } });
 }
 
 function routeFromUrl(url) {
@@ -46,6 +47,12 @@ export async function handleApiRequest(request) {
   try {
     const url = new URL(request.url);
     const route = routeFromUrl(url);
+
+    if (route === "/admin/sql" && request.method === "POST") {
+      requireSqlAdmin(request);
+      const body = objectBody(await readJson(request));
+      return jsonResponse(await executeReadQuery(body.query));
+    }
 
     if (route === "/health" && request.method === "GET") {
       await ensureDatabase();
@@ -132,6 +139,7 @@ export async function handleApiRequest(request) {
 
     return jsonResponse({ error: "API uç noktası bulunamadı." }, 404);
   } catch (error) {
+    if (error instanceof SqlEditorError) return jsonResponse({ error: error.message }, error.status);
     if (error instanceof ApiError) return jsonResponse({ error: error.message }, error.status);
     if (error instanceof DatabaseConfigurationError) return jsonResponse({ error: error.message }, 503);
     console.error("API isteği işlenemedi:", error);

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import SqlEditor from "./SqlEditor";
 
 type Task = {
   id: string;
@@ -14,7 +15,7 @@ type ShoppingItem = {
   done: boolean;
 };
 
-type Page = "overview" | "tasks" | "shopping" | "upcoming";
+type Page = "overview" | "tasks" | "shopping" | "upcoming" | "sql";
 
 const navItems: { page: Page; label: string; icon: string }[] = [
   { page: "overview", label: "Genel Bakış", icon: "⌂" },
@@ -23,6 +24,7 @@ const navItems: { page: Page; label: string; icon: string }[] = [
   { page: "upcoming", label: "Yemek Planı", icon: "♧" },
   { page: "upcoming", label: "Bütçe & Faturalar", icon: "◉" },
   { page: "upcoming", label: "Notlar", icon: "▧" },
+  { page: "sql", label: "SQL Editörü", icon: "▦" },
 ];
 
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -49,7 +51,7 @@ function errorMessage(error: unknown): string {
 }
 
 function App() {
-  const [page, setPage] = useState<Page>("overview");
+  const [page, setPage] = useState<Page>(() => window.location.hash === "#sql" ? "sql" : "overview");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [shopping, setShopping] = useState<ShoppingItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -65,7 +67,13 @@ function App() {
     day: "numeric",
     month: "long",
   }).format(new Date());
-  const heading = page === "overview" ? "Genel Bakış" : page === "tasks" ? "Görevler" : page === "shopping" ? "Alışveriş Listesi" : "Çok yakında";
+  const heading = page === "overview" ? "Genel Bakış" : page === "tasks" ? "Görevler" : page === "shopping" ? "Alışveriş Listesi" : page === "sql" ? "SQL Editörü" : "Çok yakında";
+
+  useEffect(() => {
+    const syncHash = () => setPage(window.location.hash === "#sql" ? "sql" : "overview");
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -165,6 +173,7 @@ function App() {
   }
 
   function openPage(nextPage: Page) {
+    window.history.replaceState(null, "", nextPage === "sql" ? "#sql" : window.location.pathname + window.location.search);
     setPage(nextPage);
     if (nextPage === "upcoming") setToast("Bu bölüm sonraki adımlarda eklenecek");
   }
@@ -228,8 +237,9 @@ function App() {
         </header>
 
         <div className="page-content">
-          {apiError && <div className="storage-warning" role="alert">{apiError}</div>}
-          {isLoading && <div className="storage-warning" role="status">Veritabanından yükleniyor...</div>}
+          {page !== "sql" && apiError && <div className="storage-warning" role="alert">{apiError}</div>}
+          {page !== "sql" && isLoading && <div className="storage-warning" role="status">Veritabanından yükleniyor...</div>}
+          {page === "sql" && <SqlEditor />}
           {page === "overview" && (
             <>
               <section className="welcome-row">
@@ -346,9 +356,9 @@ function App() {
       </main>
 
       <nav className="mobile-nav" aria-label="Mobil menü">
-        {navItems.slice(0, 3).map((item) => (
+        {navItems.filter((item) => item.page !== "upcoming").map((item) => (
           <button key={item.label} className={page === item.page ? "mobile-active" : ""} onClick={() => openPage(item.page)}>
-            <span>{item.icon}</span>{item.page === "overview" ? "Ana Sayfa" : item.page === "tasks" ? "Görevler" : "Alışveriş"}
+            <span>{item.icon}</span>{item.page === "overview" ? "Ana Sayfa" : item.page === "tasks" ? "Görevler" : item.page === "sql" ? "SQL" : "Alışveriş"}
           </button>
         ))}
       </nav>

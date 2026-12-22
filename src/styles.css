@@ -147,6 +147,21 @@ h1 > span:first-child { color: var(--green); }
 .toast { position: fixed; z-index: 10; right: 24px; bottom: 24px; padding: 12px 17px; border-radius: 9px; background: #263d30; color: white; font-size: 11px; box-shadow: 0 8px 24px #1c342722; animation: toast-in .2s ease-out; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .mobile-nav { display: none; }
+.sql-editor { max-width: 950px; }
+.sql-form { display: grid; gap: 12px; margin-bottom: 20px; padding-bottom: 21px; }
+.sql-form label { font-size: 13px; font-weight: 700; }
+.sql-form input, .sql-form textarea { width: 100%; padding: 12px; border: 1px solid #d5ded6; border-radius: 8px; background: #fff; color: #23332c; font-size: 14px; }
+.sql-form textarea { resize: vertical; font-family: ui-monospace, monospace; line-height: 1.6; }
+.sql-help { margin: 0; color: #718078; font-size: 12px; }
+.sql-examples, .sql-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.sql-examples button { padding: 8px 11px; border: 1px solid #d5ded6; border-radius: 7px; background: #f3f6ef; color: #2f624b; font-size: 12px; }
+button:disabled { cursor: not-allowed; opacity: .6; }
+.sql-results { padding-bottom: 20px; }
+.sql-results > p { margin: 12px 0; font-size: 12px; }
+.sql-table-scroll { overflow-x: auto; }
+.sql-results table { width: 100%; border-collapse: collapse; text-align: left; font: 12px ui-monospace, monospace; }
+.sql-results th, .sql-results td { padding: 10px; border: 1px solid #edf0eb; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 100px; max-width: 350px; vertical-align: top; }
+.sql-results th { background: #f3f6ef; }
 
 @media (min-width: 1440px) {
   .page-content { padding-right: 6%; padding-left: 6%; }
