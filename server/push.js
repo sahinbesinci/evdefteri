@@ -176,7 +176,13 @@ export async function notifyMember(sql, householdId, email, message) {
       SELECT endpoint, p256dh, auth FROM push_subscriptions
       WHERE household_id = ${householdId} AND email = ${email}
     `;
+    const recipient = `${email.slice(0, 3)}***`;
+    if (subscriptions.length === 0) {
+      console.info(`Bildirim: ${recipient} için kayıtlı cihaz yok (${message.tag ?? "-"})`);
+      return 0;
+    }
     const results = await Promise.allSettled(subscriptions.map((subscription) => sendPush(subscription, message, config)));
+    console.info(`Bildirim: ${recipient} → ${results.map((result) => result.status === "fulfilled" ? result.value : result.reason?.name).join(",")} (${message.tag ?? "-"})`);
     let delivered = 0;
     for (const [index, result] of results.entries()) {
       if (result.status === "fulfilled" && result.value >= 200 && result.value < 300) delivered += 1;
