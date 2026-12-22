@@ -38,8 +38,6 @@ const server = createServer((incoming, outgoing) => {
       if (typeof contentType === "string") headers.set("content-type", contentType);
       const cookie = incoming.headers.cookie;
       if (typeof cookie === "string") headers.set("cookie", cookie);
-      const authorization = incoming.headers.authorization;
-      if (typeof authorization === "string") headers.set("authorization", authorization);
       const body = await readBody(incoming);
       const request = new Request(url, {
         method: incoming.method,

@@ -77,7 +77,7 @@ Arayüz duyarlı genel bakış, görev ve alışveriş listesi ekranlarını iç
 
 ## Google ile giriş
 
-Uygulama ve API yalnızca izin listesindeki Google hesaplarına açıktır. Tarayıcı, Google'ın resmi "Google ile giriş yap" düğmesinden imzalı bir kimlik bileti (ID token) alır. Sunucu bileti Google'ın açık anahtarlarıyla doğrular; imza, `aud` (client ID), `iss`, süre ve doğrulanmış e-posta kontrollerinden sonra e-postayı `ALLOWED_EMAILS` listesinde arar. Başarılı girişte 30 gün geçerli, HMAC ile imzalı, `HttpOnly` + `SameSite=Lax` (HTTPS'te `Secure`) bir oturum çerezi yazılır. Görev, alışveriş ve SQL editörü uç noktaları oturum ister. Ayarlar eksikse bu uç noktalar 503 döner (kapalı kalır). Bir e-posta listeden çıkarılırsa mevcut oturumu da geçersiz olur.
+Uygulama ve API yalnızca izin listesindeki Google hesaplarına açıktır. Tarayıcı, Google'ın resmi "Google ile giriş yap" düğmesinden imzalı bir kimlik bileti (ID token) alır. Sunucu bileti Google'ın açık anahtarlarıyla doğrular; imza, `aud` (client ID), `iss`, süre ve doğrulanmış e-posta kontrollerinden sonra e-postayı `ALLOWED_EMAILS` listesinde arar. Başarılı girişte 30 gün geçerli, HMAC ile imzalı, `HttpOnly` + `SameSite=Lax` (HTTPS'te `Secure`) bir oturum çerezi yazılır. Görev ve alışveriş uç noktaları oturum ister. Ayarlar eksikse bu uç noktalar 503 döner (kapalı kalır). Bir e-posta listeden çıkarılırsa mevcut oturumu da geçersiz olur.
 
 Gerekli sunucu değişkenleri (Vercel → Settings → Environment Variables; `VITE_` öneki kullanmayın):
 
@@ -93,12 +93,4 @@ Google Cloud Console'da OAuth istemcisinin **Authorized JavaScript origins** lis
 
 Ev halkı `ALLOWED_EMAILS` listesidir; giriş yapan kişinin adı ve Google fotoğrafı `household_members` tablosuna kaydedilir ve avatarlarda kullanılır. Görev eklerken sorumlu kişi seçilir (varsayılan: kendiniz). Kendinize eklediğiniz görev doğrudan aktiftir; başkasına atanan görev **onay bekler** ve yalnızca atanan kişi kabul veya reddedebilir. Yalnızca kabul edilmiş görevler tamamlanabilir. Reddedilen görevi ekleyen kişi "Kendime al" ile üstlenebilir; yeniden atama onay durumunu baştan hesaplar. Veritabanında `tasks.owner` sorumlu kişiyi, `created_by` ekleyeni, `approval` (`pending`/`accepted`/`declined`) onay durumunu tutar.
 
-## SQL editörü (yönetici)
-
-Menüden **SQL Editörü** veya `/#sql` adresini açın. Önce Vercel Project Settings → Environment Variables bölümünde **yalnızca sunucu tarafı** `SQL_ADMIN_TOKEN` tanımlayıp yeniden dağıtın. En az 32, en fazla 256 karakterlik rastgele bir anahtar kullanın; `VITE_` öneki kullanmayın. Anahtarı Git'e veya sohbete koymayın. Tanımlı değilse editör API'si kapalıdır.
-
-Yerelde aynı değişkeni Git dışında tutulan `.env.local` dosyasına ekleyin. Editör anahtarı yalnızca sayfa belleğinde tutulur; sayfadan ayrılınca temizlenir. Sorgular ve sonuçlar tarayıcı depolamasına kaydedilmez. İşiniz bittiğinde **Anahtarı ve sonuçları temizle** düğmesini kullanın. Anahtarı yenilemek için sunucu değişkenini değiştirip yeniden dağıtın.
-
-Yalnızca tek bir `SELECT` veya `WITH` sorgusu desteklenir. Sorgu içindeki noktalı virgüller (metin sabitleri dahil) kabul edilmez; sonda bir noktalı virgül kullanılabilir. Sunucu sorguyu PostgreSQL'in **read-only transaction** modunda, 5 saniyelik sorgu ve 1 saniyelik kilit bekleme sınırıyla çalıştırır. Sonuç en fazla 200 satır ve 512 KB olabilir; uzun hücreler ekranda 1000 karakterde kısaltılır. INSERT/UPDATE/DELETE/DDL işlemleri desteklenmez.
-
-Editör, Google ile giriş yapılmış bir oturuma ek olarak bu anahtarı ister. Bu araç ağ filtrelerini aşmaz. Henüz canlı veritabanında sorgu doğrulaması yapılmadı; yerel testlerde Neon HTTP yanıtları simüle edilir.
+Görevlerin isteğe bağlı son tarihi (`due_date`) ve notu (`notes`) vardır; eklenme ve tamamlanma zamanı (`created_at`, `completed_at`) gösterilir. Görev başlığına tıklayınca açılan pencereden başlık, not, tarih ve sorumlu değiştirilebilir veya görev (onaylı adımla) silinebilir; bunu yalnızca ekleyen veya sorumlu yapabilir. Görevler sayfası durum (Yapılacak / Onay-Red / Tamamlanan / Tümü), kişi ve metin araması ile filtrelenir; açık görevler Gecikmiş, Bugün, Yarın, Bu hafta, Daha sonra ve Tarihsiz olarak gruplanır. Eski sürümden kalan `due` metin sütunu yalnızca geçiş için tutulur.

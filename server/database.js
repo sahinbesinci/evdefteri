@@ -36,6 +36,14 @@ async function initializeSchema(client) {
   await client`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by TEXT`;
   await client`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS approval TEXT NOT NULL DEFAULT 'accepted'`;
   await client`UPDATE tasks SET created_by = owner WHERE created_by IS NULL`;
+  await client`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS notes TEXT`;
+  await client`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_date DATE`;
+  await client`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ`;
+  // The legacy text column "due" only ever held 'Bugün'; new rows store '' and use due_date instead.
+  await client`
+    UPDATE tasks SET due_date = (created_at AT TIME ZONE 'Europe/Istanbul')::date, due = ''
+    WHERE due_date IS NULL AND due = 'Bugün'
+  `;
   await client`
     CREATE TABLE IF NOT EXISTS household_members (
       household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,

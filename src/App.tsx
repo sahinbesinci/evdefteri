@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { dueGroup, dueGroupLabels, dueGroupOrder, localISODate } from "./dates";
 import HouseLogo from "./HouseLogo";
 import LoginScreen, { type User } from "./LoginScreen";
 import { findMember, firstName, MemberAvatar, MemberStack, possessive, type Member } from "./members";
-import SqlEditor from "./SqlEditor";
 import ThemePicker from "./ThemePicker";
-import { AssigneePicker, TaskRow, type Task, type TaskActions } from "./tasks";
+import TaskEditor, { type TaskChanges } from "./TaskEditor";
+import { AssigneePicker, DuePicker, TaskRow, type Task, type TaskActions } from "./tasks";
 
 type ShoppingItem = {
   id: string;
@@ -12,7 +13,7 @@ type ShoppingItem = {
   done: boolean;
 };
 
-type Page = "overview" | "tasks" | "shopping" | "upcoming" | "sql";
+type Page = "overview" | "tasks" | "shopping" | "upcoming";
 
 const navItems: { page: Page; label: string; icon: string }[] = [
   { page: "overview", label: "Genel Bakış", icon: "⌂" },
@@ -21,7 +22,6 @@ const navItems: { page: Page; label: string; icon: string }[] = [
   { page: "upcoming", label: "Yemek Planı", icon: "♧" },
   { page: "upcoming", label: "Bütçe & Faturalar", icon: "◉" },
   { page: "upcoming", label: "Notlar", icon: "▧" },
-  { page: "sql", label: "SQL Editörü", icon: "▦" },
 ];
 
 const UNAUTHORIZED_EVENT = "evdefteri:unauthorized";
@@ -84,8 +84,48 @@ function App() {
   return <HomeApp user={user} onLogout={logout} />;
 }
 
+type StatusFilter = "open" | "waiting" | "done" | "all";
+
+const statusFilters: { id: StatusFilter; label: string }[] = [
+  { id: "open", label: "Yapılacak" },
+  { id: "waiting", label: "Onay / Red" },
+  { id: "done", label: "Tamamlanan" },
+  { id: "all", label: "Tümü" },
+];
+
+function matchesStatus(task: Task, filter: StatusFilter): boolean {
+  if (filter === "open") return !task.done && task.approval === "accepted";
+  if (filter === "waiting") return !task.done && task.approval !== "accepted";
+  if (filter === "done") return task.done;
+  return true;
+}
+
+function sortByDue(tasks: Task[], today: string): Task[] {
+  return [...tasks].sort((a, b) => {
+    const groupDiff = dueGroupOrder.indexOf(dueGroup(a.dueDate, today)) - dueGroupOrder.indexOf(dueGroup(b.dueDate, today));
+    if (groupDiff !== 0) return groupDiff;
+    if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+}
+
+function sortForStatus(tasks: Task[], filter: StatusFilter, today: string): Task[] {
+  if (filter === "done") return [...tasks].sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
+  return sortByDue(tasks, today);
+}
+
+function groupTasks(tasks: Task[], today: string) {
+  const open = sortByDue(tasks.filter((task) => !task.done), today);
+  const groups = dueGroupOrder
+    .map((key) => ({ key: key as string, label: dueGroupLabels[key], items: open.filter((task) => dueGroup(task.dueDate, today) === key) }))
+    .filter((group) => group.items.length > 0);
+  const done = tasks.filter((task) => task.done);
+  if (done.length > 0) groups.push({ key: "done", label: "Tamamlanan", items: sortForStatus(done, "done", today) });
+  return groups;
+}
+
 function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const [page, setPage] = useState<Page>(() => window.location.hash === "#sql" ? "sql" : "overview");
+  const [page, setPage] = useState<Page>("overview");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [shopping, setShopping] = useState<ShoppingItem[]>([]);
   const [members, setMembers] = useState<Member[]>([{ email: user.email, name: user.name, picture: user.picture }]);
@@ -93,27 +133,39 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [apiError, setApiError] = useState<string | null>(null);
   const [taskDraft, setTaskDraft] = useState("");
   const [taskAssignee, setTaskAssignee] = useState(user.email);
+  const [taskDue, setTaskDue] = useState<string | null>(() => localISODate(new Date()));
   const [taskFilter, setTaskFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("open");
+  const [taskSearch, setTaskSearch] = useState("");
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
   const [shoppingDraft, setShoppingDraft] = useState("");
   const [toast, setToast] = useState("");
 
+  const todayISO = localISODate(now);
   const pendingTasks = tasks.filter((task) => !task.done && task.approval !== "declined");
   const awaitingMe = tasks.filter((task) => task.approval === "pending" && task.assignee === user.email);
-  const overviewTasks = tasks.filter((task) => !awaitingMe.includes(task)).slice(0, 4);
-  const filteredTasks = taskFilter === "all" ? tasks : tasks.filter((task) => task.assignee === taskFilter);
+  const dueToday = pendingTasks.filter((task) => ["overdue", "today"].includes(dueGroup(task.dueDate, todayISO)));
+  const overviewTasks = sortByDue(pendingTasks.filter((task) => !awaitingMe.includes(task)), todayISO).slice(0, 5);
+  const searchText = taskSearch.trim().toLocaleLowerCase("tr-TR");
+  const personTasks = tasks
+    .filter((task) => taskFilter === "all" || task.assignee === taskFilter)
+    .filter((task) => !searchText || `${task.title} ${task.notes ?? ""}`.toLocaleLowerCase("tr-TR").includes(searchText));
+  const statusCounts: Record<StatusFilter, number> = {
+    open: personTasks.filter((task) => matchesStatus(task, "open")).length,
+    waiting: personTasks.filter((task) => matchesStatus(task, "waiting")).length,
+    done: personTasks.filter((task) => matchesStatus(task, "done")).length,
+    all: personTasks.length,
+  };
+  const filteredTasks = personTasks.filter((task) => matchesStatus(task, statusFilter));
+  const editingTask = tasks.find((task) => task.id === editingTaskId) ?? null;
   const pendingShopping = shopping.filter((item) => !item.done);
   const today = new Intl.DateTimeFormat("tr-TR", {
     weekday: "long",
     day: "numeric",
     month: "long",
-  }).format(new Date());
-  const heading = page === "overview" ? "Genel Bakış" : page === "tasks" ? "Görevler" : page === "shopping" ? "Alışveriş Listesi" : page === "sql" ? "SQL Editörü" : "Çok yakında";
-
-  useEffect(() => {
-    const syncHash = () => setPage(window.location.hash === "#sql" ? "sql" : "overview");
-    window.addEventListener("hashchange", syncHash);
-    return () => window.removeEventListener("hashchange", syncHash);
-  }, []);
+  }).format(now);
+  const heading = page === "overview" ? "Genel Bakış" : page === "tasks" ? "Görevler" : page === "shopping" ? "Alışveriş Listesi" : "Çok yakında";
 
   useEffect(() => {
     let active = true;
@@ -143,6 +195,11 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   }, []);
 
   useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
     if (!toast) return;
     const timeout = window.setTimeout(() => setToast(""), 2400);
     return () => window.clearTimeout(timeout);
@@ -155,7 +212,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
     try {
       const task = await apiRequest<Task>("/tasks", {
         method: "POST",
-        body: JSON.stringify({ title, due: "Bugün", assignee: taskAssignee }),
+        body: JSON.stringify({ title, dueDate: taskDue, assignee: taskAssignee }),
       });
       setTasks((current) => [task, ...current]);
       setTaskDraft("");
@@ -184,14 +241,31 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
     }
   }
 
-  async function updateTask(task: Task, path: string, init: RequestInit, message?: string) {
+  async function updateTask(task: Task, path: string, init: RequestInit, message?: string): Promise<boolean> {
     try {
       const updatedTask = await apiRequest<Task>(path, init);
       setTasks((current) => current.map((currentTask) => currentTask.id === task.id ? updatedTask : currentTask));
       setApiError(null);
       if (message) setToast(message);
+      return true;
     } catch (error) {
       setApiError(errorMessage(error));
+      setToast(errorMessage(error));
+      return false;
+    }
+  }
+
+  async function deleteTask(task: Task): Promise<boolean> {
+    try {
+      await apiRequest<{ ok: true }>(`/tasks/${task.id}`, { method: "DELETE" });
+      setTasks((current) => current.filter((currentTask) => currentTask.id !== task.id));
+      setApiError(null);
+      setToast("Görev silindi");
+      return true;
+    } catch (error) {
+      setApiError(errorMessage(error));
+      setToast(errorMessage(error));
+      return false;
     }
   }
 
@@ -209,6 +283,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
       { method: "PATCH", body: JSON.stringify({ assignee: user.email }) },
       "Görevi üstlendin",
     ),
+    onEdit: (task) => setEditingTaskId(task.id),
   };
 
   const taskComposer = (
@@ -218,11 +293,16 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
         <input id="task-input" value={taskDraft} onChange={(event) => setTaskDraft(event.target.value)} placeholder="Yeni bir görev ekle..." aria-label="Yeni görev" />
         {taskDraft.trim() && <button type="submit">Ekle</button>}
       </div>
-      <AssigneePicker members={members} currentEmail={user.email} value={taskAssignee} onChange={setTaskAssignee} />
+      <div className="composer-options">
+        <DuePicker value={taskDue} today={todayISO} onChange={setTaskDue} />
+        <AssigneePicker members={members} currentEmail={user.email} value={taskAssignee} onChange={setTaskAssignee} />
+      </div>
     </form>
   );
 
-  const renderTask = (task: Task) => <TaskRow key={task.id} task={task} members={members} currentEmail={user.email} actions={taskActions} />;
+  const renderTask = (task: Task) => (
+    <TaskRow key={task.id} task={task} members={members} currentEmail={user.email} today={todayISO} now={now} actions={taskActions} />
+  );
 
   async function toggleShoppingItem(id: string) {
     const item = shopping.find((current) => current.id === id);
@@ -240,7 +320,6 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   }
 
   function openPage(nextPage: Page) {
-    window.history.replaceState(null, "", nextPage === "sql" ? "#sql" : window.location.pathname + window.location.search);
     setPage(nextPage);
     if (nextPage === "upcoming") setToast("Bu bölüm sonraki adımlarda eklenecek");
   }
@@ -304,9 +383,8 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
         </header>
 
         <div className="page-content">
-          {page !== "sql" && apiError && <div className="storage-warning" role="alert">{apiError}</div>}
-          {page !== "sql" && isLoading && <div className="storage-warning" role="status">Veritabanından yükleniyor...</div>}
-          {page === "sql" && <SqlEditor />}
+          {apiError && <div className="storage-warning" role="alert">{apiError}</div>}
+          {isLoading && <div className="storage-warning" role="status">Veritabanından yükleniyor...</div>}
           {page === "overview" && (
             <>
               <section className="welcome-row">
@@ -323,7 +401,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
               <section className="summary-grid" aria-label="Günlük özet">
                 <article className="summary-card task-summary">
                   <div className="summary-icon">✓</div>
-                  <div><p>Bugünkü görevler</p><strong>{pendingTasks.length}<span> / {tasks.length}</span></strong></div>
+                  <div><p>Bugün yapılacak</p><strong>{dueToday.length}<span> / {pendingTasks.length} açık</span></strong></div>
                   <div className="summary-decoration">↗</div>
                 </article>
                 <article className="summary-card shopping-summary">
@@ -350,7 +428,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
               <section className="dashboard-grid">
                 <article className="panel tasks-panel">
                   <div className="panel-heading">
-                    <div><div className="panel-title-row"><span className="section-dot green-dot" /><h2>Bugünün görevleri</h2></div><p>Birlikte halledilecek küçük işler</p></div>
+                    <div><div className="panel-title-row"><span className="section-dot green-dot" /><h2>Sıradaki görevler</h2></div><p>Tarihi yaklaşanlar önce</p></div>
                     <button className="text-button" onClick={() => setPage("tasks")}>Tümünü gör <span>→</span></button>
                   </div>
                   {taskComposer}
@@ -387,16 +465,29 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
           )}
 
           {page === "tasks" && (
-            <section className="single-panel">
+            <section className="single-panel tasks-page">
               <div className="welcome-row compact">
                 <div><p className="eyebrow">ORTAK YAŞAM</p><h1>Görevler</h1><p className="welcome-subtitle">Evde yapılacakları birlikte takip edin.</p></div>
               </div>
               <article className="panel">
-                <div className="panel-heading"><div><div className="panel-title-row"><span className="section-dot green-dot" /><h2>Tüm görevler</h2></div><p>{pendingTasks.length} tamamlanmamış görev</p></div></div>
+                <div className="panel-heading"><div><div className="panel-title-row"><span className="section-dot green-dot" /><h2>Yeni görev</h2></div><p>{pendingTasks.length} açık görev</p></div></div>
                 {taskComposer}
+              </article>
+
+              <article className="panel task-browser">
+                <div className="task-toolbar">
+                  <div className="task-filter" role="tablist" aria-label="Durum">
+                    {statusFilters.map((filter) => (
+                      <button role="tab" key={filter.id} aria-selected={statusFilter === filter.id} className={statusFilter === filter.id ? "selected" : ""} onClick={() => setStatusFilter(filter.id)}>
+                        {filter.label} <span className="filter-count">{statusCounts[filter.id]}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <input className="task-search" type="search" value={taskSearch} onChange={(event) => setTaskSearch(event.target.value)} placeholder="Görevlerde ara..." aria-label="Görevlerde ara" />
+                </div>
                 {members.length > 1 && (
-                  <div className="task-filter" role="tablist" aria-label="Görev filtresi">
-                    <button role="tab" aria-selected={taskFilter === "all"} className={taskFilter === "all" ? "selected" : ""} onClick={() => setTaskFilter("all")}>Tümü</button>
+                  <div className="task-filter person-filter" role="tablist" aria-label="Kişi">
+                    <button role="tab" aria-selected={taskFilter === "all"} className={taskFilter === "all" ? "selected" : ""} onClick={() => setTaskFilter("all")}>Herkes</button>
                     {members.map((member) => (
                       <button role="tab" key={member.email} aria-selected={taskFilter === member.email} className={taskFilter === member.email ? "selected" : ""} onClick={() => setTaskFilter(member.email)}>
                         {member.email === user.email ? "Benim" : possessive(firstName(member))}
@@ -404,8 +495,20 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
                     ))}
                   </div>
                 )}
-                <div className="task-list">{filteredTasks.map(renderTask)}</div>
-                {filteredTasks.length === 0 && <p className="empty-state">{tasks.length === 0 ? "Henüz görev yok. Bir tane ekleyerek başlayın." : "Bu filtrede görev yok."}</p>}
+
+                {statusFilter === "open" || statusFilter === "all"
+                  ? groupTasks(filteredTasks, todayISO).map(({ key, label, items }) => (
+                    <section className={`task-group group-${key}`} key={key} aria-label={label}>
+                      <h3>{label} <span>{items.length}</span></h3>
+                      <div className="task-list">{items.map(renderTask)}</div>
+                    </section>
+                  ))
+                  : <div className="task-list">{sortForStatus(filteredTasks, statusFilter, todayISO).map(renderTask)}</div>}
+                {filteredTasks.length === 0 && (
+                  <p className="empty-state">
+                    {tasks.length === 0 ? "Henüz görev yok. Yukarıdan ilk görevinizi ekleyin." : searchText ? "Aramanızla eşleşen görev yok." : "Bu filtrede görev yok."}
+                  </p>
+                )}
               </article>
             </section>
           )}
@@ -440,10 +543,22 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
       <nav className="mobile-nav" aria-label="Mobil menü">
         {navItems.filter((item) => item.page !== "upcoming").map((item) => (
           <button key={item.label} className={page === item.page ? "mobile-active" : ""} onClick={() => openPage(item.page)}>
-            <span>{item.icon}</span>{item.page === "overview" ? "Ana Sayfa" : item.page === "tasks" ? "Görevler" : item.page === "sql" ? "SQL" : "Alışveriş"}
+            <span>{item.icon}</span>{item.page === "overview" ? "Ana Sayfa" : item.page === "tasks" ? "Görevler" : "Alışveriş"}
           </button>
         ))}
       </nav>
+      {editingTask && (
+        <TaskEditor
+          key={editingTask.id}
+          task={editingTask}
+          members={members}
+          currentEmail={user.email}
+          today={todayISO}
+          onClose={() => setEditingTaskId(null)}
+          onSave={(changes: TaskChanges) => updateTask(editingTask, `/tasks/${editingTask.id}`, { method: "PATCH", body: JSON.stringify(changes) }, "Görev güncellendi")}
+          onDelete={() => deleteTask(editingTask)}
+        />
+      )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
