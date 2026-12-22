@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { dueGroup, dueGroupLabels, dueGroupOrder, localISODate } from "./dates";
 import HouseLogo from "./HouseLogo";
 import LoginScreen, { type User } from "./LoginScreen";
+import NotificationCenter from "./NotificationCenter";
 import { findMember, firstName, MemberAvatar, MemberStack, possessive, type Member } from "./members";
 import ThemePicker from "./ThemePicker";
 import TaskEditor, { type TaskChanges } from "./TaskEditor";
@@ -139,6 +140,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [taskSearch, setTaskSearch] = useState("");
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [refreshKey, setRefreshKey] = useState(0);
   const [shoppingDraft, setShoppingDraft] = useState("");
   const [toast, setToast] = useState("");
 
@@ -192,6 +194,18 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
 
     void loadData();
     return () => { active = false; };
+  }, [refreshKey]);
+
+  useEffect(() => {
+    const refresh = () => setRefreshKey((current) => current + 1);
+    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    const onWorkerMessage = (event: MessageEvent) => { if (event.data?.type === "evdefteri:push") refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
+    };
   }, []);
 
   useEffect(() => {
@@ -375,9 +389,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
             <span className="date-label">{today}</span>
             <ThemePicker />
             <button className="icon-button logout-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={onLogout}>⎋</button>
-            <button className="icon-button notification-button" aria-label="Bildirimler" onClick={() => setToast("Yeni bildirimin yok")}>
-              ♧<i />
-            </button>
+            <NotificationCenter onMessage={setToast} />
             <MemberStack members={members} currentEmail={user.email} />
           </div>
         </header>

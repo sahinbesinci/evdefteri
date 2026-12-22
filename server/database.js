@@ -59,6 +59,16 @@ async function initializeSchema(client) {
     ON tasks (household_id, created_at DESC)
   `;
   await client`
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `;
+  await client`
     CREATE TABLE IF NOT EXISTS shopping_items (
       id UUID PRIMARY KEY,
       household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,

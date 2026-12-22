@@ -352,6 +352,12 @@ h1 > span:first-child { color: var(--accent-fg); font-style: italic; }
 .theme-swatch { display: grid; aspect-ratio: 1; place-items: center; padding: 0; border: 3px solid var(--surface); border-radius: 50%; color: #fff; font-size: 14px; font-weight: 800; box-shadow: 0 0 0 1px var(--line); transition: transform .15s; }
 .theme-swatch:hover { transform: scale(1.1); }
 .theme-swatch.selected { box-shadow: 0 0 0 2px var(--ink); }
+.notification-panel { width: 310px; }
+.panel-text { margin: 0 0 14px; color: var(--ink-soft); font-size: 14px; line-height: 1.55; }
+.panel-text p { margin: 0 0 8px; }
+.panel-text ol { margin: 0; padding-left: 20px; }
+.panel-button { width: 100%; min-height: 42px; margin-top: 8px; border: 0; border-radius: 99px; background: var(--surface-soft); color: var(--ink-soft); font-size: 14px; font-weight: 800; }
+.panel-button.primary { background: var(--accent); color: var(--on-accent); }
 .theme-current { margin: 14px 0 0; color: var(--ink-soft); font-size: 13px; font-weight: 700; text-align: center; }
 button:disabled { cursor: not-allowed; opacity: .55; transform: none !important; }
 

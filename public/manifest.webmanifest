@@ -1,0 +1,16 @@
+{
+  "name": "Ev Defteri",
+  "short_name": "Ev Defteri",
+  "description": "Ortak görevler, alışveriş listesi ve ev planları.",
+  "lang": "tr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fbf5f1",
+  "theme_color": "#b04f6c",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -12,6 +12,7 @@ import {
 import { DatabaseConfigurationError, ensureDatabase } from "./database.js";
 import { ApiError } from "./errors.js";
 import { listMembers, upsertMember } from "./members.js";
+import { deletePushSubscription, notifyMember, parseSubscription, requirePushConfig, savePushSubscription } from "./push.js";
 import {
   decideApproval,
   ensureCanComplete,
@@ -78,6 +79,10 @@ async function currentTask(sql, householdId, id) {
   return task;
 }
 
+function firstNameOf(user) {
+  return user.name.split(" ")[0] || user.email;
+}
+
 async function rememberMember(user) {
   try {
     const { sql, householdId } = await ensureDatabase();
@@ -122,6 +127,37 @@ export async function handleApiRequest(request) {
 
     const user = requireUser(request);
 
+    if (route === "/push/config" && request.method === "GET") {
+      return jsonResponse({ publicKey: requirePushConfig().publicKey });
+    }
+
+    if (route === "/push/subscriptions" && request.method === "POST") {
+      requirePushConfig();
+      const subscription = parseSubscription(objectBody(await readJson(request)).subscription);
+      const { sql, householdId } = await ensureDatabase();
+      await savePushSubscription(sql, householdId, user.email, subscription);
+      return jsonResponse({ ok: true }, 201);
+    }
+
+    if (route === "/push/subscriptions" && request.method === "DELETE") {
+      const endpoint = objectBody(await readJson(request)).endpoint;
+      if (typeof endpoint !== "string") throw new ApiError(400, "endpoint alanı zorunludur.");
+      const { sql, householdId } = await ensureDatabase();
+      await deletePushSubscription(sql, householdId, user.email, endpoint);
+      return jsonResponse({ ok: true });
+    }
+
+    if (route === "/push/test" && request.method === "POST") {
+      requirePushConfig();
+      const { sql, householdId } = await ensureDatabase();
+      const delivered = await notifyMember(sql, householdId, user.email, {
+        title: "Ev Defteri",
+        body: "Bildirimler bu cihazda çalışıyor ✿",
+        tag: "test",
+      });
+      return jsonResponse({ delivered });
+    }
+
     if (route === "/members" && request.method === "GET") {
       const { sql, householdId } = await ensureDatabase();
       return jsonResponse(await listMembers(sql, householdId, authConfig().allowedEmails));
@@ -146,6 +182,13 @@ export async function handleApiRequest(request) {
         VALUES (${id}::uuid, ${householdId}, ${title}, ${notes}::text, '', ${dueDate}::date, ${assignee}, ${user.email}, ${initialApproval(assignee, user)})
       `;
       const [task] = await selectTasks(sql, householdId, id);
+      if (assignee !== user.email) {
+        await notifyMember(sql, householdId, assignee, {
+          title: `${firstNameOf(user)} sana bir görev atadı`,
+          body: title,
+          tag: `task-${id}`,
+        });
+      }
       return jsonResponse(task, 201);
     }
 
@@ -162,6 +205,13 @@ export async function handleApiRequest(request) {
       `;
       if (updated.length === 0) throw new ApiError(409, "Bu görev için onay beklenmiyor.");
       const [task] = await selectTasks(sql, householdId, id);
+      if (task.createdBy && task.createdBy !== user.email) {
+        await notifyMember(sql, householdId, task.createdBy, {
+          title: `${firstNameOf(user)} görevi ${decision === "accepted" ? "kabul etti ✓" : "reddetti"}`,
+          body: task.title,
+          tag: `task-${id}`,
+        });
+      }
       return jsonResponse(task);
     }
 
@@ -196,6 +246,20 @@ export async function handleApiRequest(request) {
       `;
       if (updated.length === 0) throw new ApiError(409, "Görev tamamlanmadan önce kabul edilmeli.");
       const [task] = await selectTasks(sql, householdId, id);
+      if (assigneeChanged && changes.assignee !== user.email) {
+        await notifyMember(sql, householdId, changes.assignee, {
+          title: `${firstNameOf(user)} sana bir görev atadı`,
+          body: task.title,
+          tag: `task-${id}`,
+        });
+      }
+      if (done === true && current.createdBy && current.createdBy !== user.email) {
+        await notifyMember(sql, householdId, current.createdBy, {
+          title: `${firstNameOf(user)} bir görevi tamamladı ✓`,
+          body: task.title,
+          tag: `task-${id}`,
+        });
+      }
       return jsonResponse(task);
     }
 

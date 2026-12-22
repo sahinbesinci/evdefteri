@@ -12,7 +12,8 @@
     "dev:web": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "vapid": "node scripts/generate-vapid-keys.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

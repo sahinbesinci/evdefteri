@@ -94,3 +94,13 @@ Google Cloud Console'da OAuth istemcisinin **Authorized JavaScript origins** lis
 Ev halkı `ALLOWED_EMAILS` listesidir; giriş yapan kişinin adı ve Google fotoğrafı `household_members` tablosuna kaydedilir ve avatarlarda kullanılır. Görev eklerken sorumlu kişi seçilir (varsayılan: kendiniz). Kendinize eklediğiniz görev doğrudan aktiftir; başkasına atanan görev **onay bekler** ve yalnızca atanan kişi kabul veya reddedebilir. Yalnızca kabul edilmiş görevler tamamlanabilir. Reddedilen görevi ekleyen kişi "Kendime al" ile üstlenebilir; yeniden atama onay durumunu baştan hesaplar. Veritabanında `tasks.owner` sorumlu kişiyi, `created_by` ekleyeni, `approval` (`pending`/`accepted`/`declined`) onay durumunu tutar.
 
 Görevlerin isteğe bağlı son tarihi (`due_date`) ve notu (`notes`) vardır; eklenme ve tamamlanma zamanı (`created_at`, `completed_at`) gösterilir. Görev başlığına tıklayınca açılan pencereden başlık, not, tarih ve sorumlu değiştirilebilir veya görev (onaylı adımla) silinebilir; bunu yalnızca ekleyen veya sorumlu yapabilir. Görevler sayfası durum (Yapılacak / Onay-Red / Tamamlanan / Tümü), kişi ve metin araması ile filtrelenir; açık görevler Gecikmiş, Bugün, Yarın, Bu hafta, Daha sonra ve Tarihsiz olarak gruplanır. Eski sürümden kalan `due` metin sütunu yalnızca geçiş için tutulur.
+
+## Bildirimler ve telefona yükleme
+
+Uygulama bir PWA'dır (`public/manifest.webmanifest`, `public/sw.js`): telefonda ana ekrana eklenebilir. Bildirimler standart **Web Push** ile gönderilir; ek servis gerekmez. Şifreleme (RFC 8291, aes128gcm) ve VAPID imzası (RFC 8292) `server/push.js` içinde Node'un yerleşik kripto modülüyle yapılır ve RFC test vektörüyle test edilir.
+
+Bildirim gönderilen olaylar: size görev atanması, atadığınız görevin kabul/reddedilmesi ve eklediğiniz görevin başkası tarafından tamamlanması. Kendi işlemleriniz için bildirim gelmez. Bildirim hatası görevi etkilemez; geçersizleşen abonelikler (404/410) otomatik silinir. Abonelikler `push_subscriptions` tablosunda tutulur ve yalnızca bilinen push servislerinin (Google, Mozilla, Apple, Microsoft) HTTPS adresleri kabul edilir.
+
+Kurulum: `npm run vapid` ile anahtar çifti üretin; `VAPID_PUBLIC_KEY` ve `VAPID_PRIVATE_KEY` (Secret) değerlerini Vercel'e ekleyip yeniden dağıtın. İsteğe bağlı `VAPID_SUBJECT` verilmezse `ALLOWED_EMAILS` içindeki ilk adres kullanılır. Anahtar çiftini değiştirmek mevcut abonelikleri geçersiz kılar; cihazlarda bildirimleri yeniden açmak gerekir.
+
+Kullanım: üst çubuktaki **♡** düğmesinden "Bu cihazda bildirimleri aç" ve "Test bildirimi gönder". iPhone/iPad'de (iOS 16.4+) bildirimler yalnızca Safari'de **Paylaş → Ana Ekrana Ekle** ile eklenen uygulamada çalışır. Uygulama açıkken gelen bildirim veya uygulamaya geri dönülmesi verileri yeniler.
