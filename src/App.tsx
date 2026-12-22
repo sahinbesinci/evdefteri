@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { detectActivity } from "./activity";
 import { dueGroup, dueGroupLabels, dueGroupOrder, localISODate } from "./dates";
 import HouseLogo from "./HouseLogo";
 import LoginScreen, { type User } from "./LoginScreen";
 import { showLocalNotification } from "./localNotify";
-import NotificationCenter from "./NotificationCenter";
+import NotificationCenter, { type Inbox } from "./NotificationCenter";
 import { findMember, firstName, MemberAvatar, MemberStack, possessive, type Member } from "./members";
 import ThemePicker from "./ThemePicker";
 import TaskEditor, { type TaskChanges } from "./TaskEditor";
@@ -152,12 +151,8 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [refreshKey, setRefreshKey] = useState(0);
-  const tasksRef = useRef<Task[]>([]);
-  const hasLoadedRef = useRef(false);
-
-  useEffect(() => {
-    tasksRef.current = tasks;
-  }, [tasks]);
+  const [inbox, setInbox] = useState<Inbox>({ items: [], unread: 0 });
+  const knownNotificationsRef = useRef<Set<string> | null>(null);
   const [shoppingDraft, setShoppingDraft] = useState("");
   const [toast, setToast] = useState("");
 
@@ -191,22 +186,23 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
 
     async function loadData() {
       try {
-        const [loadedTasks, loadedShopping, loadedMembers] = await Promise.all([
+        const [loadedTasks, loadedShopping, loadedMembers, loadedInbox] = await Promise.all([
           apiRequest<Task[]>("/tasks"),
           apiRequest<ShoppingItem[]>("/shopping-items"),
           apiRequest<Member[]>("/members"),
+          apiRequest<Inbox>("/notifications"),
         ]);
         if (active) {
-          const previous = tasksRef.current;
-          tasksRef.current = loadedTasks;
-          if (hasLoadedRef.current) {
-            const nameOf = (email: string | null) => email === user.email ? "Sen" : firstName(findMember(loadedMembers, email).member);
-            for (const event of detectActivity(previous, loadedTasks, user.email, nameOf)) {
-              setToast(`${event.title}: ${event.body}`);
-              void showLocalNotification(event.title, event.body, event.tag);
+          const known = knownNotificationsRef.current;
+          if (known) {
+            for (const item of loadedInbox.items) {
+              if (item.read || known.has(item.id)) continue;
+              setToast(`${item.title}: ${item.body}`);
+              void showLocalNotification(item.title, item.body, item.taskId ? `task-${item.taskId}` : item.id);
             }
           }
-          hasLoadedRef.current = true;
+          knownNotificationsRef.current = new Set(loadedInbox.items.map((item) => item.id));
+          setInbox(loadedInbox);
           setTasks(loadedTasks);
           setShopping(loadedShopping);
           if (loadedMembers.length > 0) setMembers(loadedMembers);
@@ -448,7 +444,20 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
             <span className="date-label">{today}</span>
             <ThemePicker />
             <button className="icon-button logout-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={onLogout}>⎋</button>
-            <NotificationCenter onMessage={setToast} />
+            <NotificationCenter
+              inbox={inbox}
+              now={now}
+              onMessage={setToast}
+              onMarkRead={(ids) => {
+                apiRequest<Inbox>("/notifications/read", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) })
+                  .then(setInbox)
+                  .catch((error: unknown) => setToast(errorMessage(error)));
+              }}
+              onOpenTask={(taskId) => {
+                if (tasks.some((task) => task.id === taskId)) setEditingTaskId(taskId);
+                else setToast("Bu görev artık mevcut değil");
+              }}
+            />
             <MemberStack members={members} currentEmail={user.email} />
           </div>
         </header>

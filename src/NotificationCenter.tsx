@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { localNotifyEnabled, setLocalNotify, showLocalNotification } from "./localNotify";
+import { relativeTime } from "./dates";
+import { localNotifyEnabled, setLocalNotify } from "./localNotify";
 
 type Status = "loading" | "unsupported" | "ios-install" | "not-configured" | "denied" | "off" | "on" | "local";
 
@@ -46,13 +47,31 @@ async function readError(response: Response): Promise<string> {
   return "İstek tamamlanamadı.";
 }
 
-export default function NotificationCenter({ onMessage }: { onMessage: (message: string) => void }) {
+export type InboxItem = {
+  id: string;
+  title: string;
+  body: string;
+  taskId: string | null;
+  createdAt: string;
+  read: boolean;
+};
+
+export type Inbox = { items: InboxItem[]; unread: number };
+
+export default function NotificationCenter({ inbox, now, onMarkRead, onOpenTask, onMessage }: {
+  inbox: Inbox;
+  now: Date;
+  onMarkRead: (ids?: string[]) => void;
+  onOpenTask: (taskId: string) => void;
+  onMessage: (message: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<Status>("loading");
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [configError, setConfigError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [seenUnread, setSeenUnread] = useState<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -137,7 +156,7 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
       }
       setLocalNotify(false);
       setStatus("on");
-      onMessage("Bildirimler bu cihazda açıldı");
+      onMessage("Anlık bildirimler bu cihazda açıldı");
     } catch (enableError) {
       if (Notification.permission === "granted") {
         setLocalNotify(true);
@@ -173,85 +192,80 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
     }
   }
 
-  async function sendTest() {
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch("/api/push/test", { method: "POST" });
-      if (!response.ok) throw new Error(await readError(response));
-      const { delivered } = await response.json() as { delivered: number };
-      if (delivered > 0) onMessage(`Test bildirimi ${delivered} cihaza gönderildi`);
-      else setError("Bildirim hiçbir cihaza ulaştırılamadı. Bu cihazda bildirimleri kapatıp yeniden açmayı deneyin.");
-    } catch (testError) {
-      setError(describeError(testError, "Test bildirimi gönderilemedi."));
-    } finally {
-      setBusy(false);
+  function toggleOpen() {
+    setOpen((current) => {
+      if (!current) setSeenUnread(new Set(inbox.items.filter((item) => !item.read).map((item) => item.id)));
+      return !current;
+    });
+  }
+
+  function openItem(item: InboxItem) {
+    if (!item.read) onMarkRead([item.id]);
+    if (item.taskId) {
+      onOpenTask(item.taskId);
+      setOpen(false);
     }
   }
+
+  const deviceLabel = status === "on" ? "Açık" : status === "local" ? "Uygulama açıkken" : "Kapalı";
 
   return (
     <div className="theme-picker" ref={containerRef}>
       <button
         className="icon-button notification-button"
-        aria-label="Bildirimler"
+        aria-label={inbox.unread > 0 ? `Bildirimler, ${inbox.unread} okunmamış` : "Bildirimler"}
         aria-expanded={open}
         aria-controls="notification-panel"
-        onClick={() => setOpen((current) => !current)}
+        onClick={toggleOpen}
       >
-        ♡{status === "off" && <i />}
+        ♡{inbox.unread > 0 && <b className="unread-badge">{inbox.unread > 9 ? "9+" : inbox.unread}</b>}
       </button>
       {open && (
-        <div className="theme-panel notification-panel" id="notification-panel" role="dialog" aria-label="Bildirim ayarları">
-          <p className="theme-panel-title">Bildirimler</p>
-          {status === "loading" && <p className="panel-text">Kontrol ediliyor...</p>}
-          {error && <p className="login-error panel-error" role="alert">{error}</p>}
-          {status === "unsupported" && <p className="panel-text">Bu tarayıcı anlık bildirimleri desteklemiyor. Chrome, Edge, Firefox veya Safari'nin güncel sürümünü deneyin.</p>}
-          {status === "ios-install" && (
-            <div className="panel-text">
-              <p>iPhone'da bildirim almak için Ev Defteri'ni ana ekrana ekleyin:</p>
-              <ol>
-                <li>Safari'de <b>Paylaş</b> düğmesine dokunun.</li>
-                <li><b>Ana Ekrana Ekle</b>'yi seçin.</li>
-                <li>Uygulamayı ana ekrandaki simgeden açıp buradan bildirimleri açın.</li>
-              </ol>
-            </div>
-          )}
-          {status === "not-configured" && <p className="panel-text">{configError}</p>}
-          {status === "denied" && <p className="panel-text">Bildirim izni bu cihazda engellenmiş. Tarayıcı veya telefon ayarlarından Ev Defteri için bildirimlere izin verin, sonra sayfayı yenileyin.</p>}
-          {status === "off" && (
-            <>
-              <p className="panel-text">Size görev atandığında, atadığınız görev yanıtlandığında veya tamamlandığında bu cihaza bildirim gelsin.</p>
-              <button className="panel-button primary" disabled={busy} onClick={enable}>Bu cihazda bildirimleri aç</button>
-            </>
-          )}
-          {status === "local" && (
-            <>
-              <p className="panel-text">
-                Bu cihaz tarayıcının anlık bildirim servisine bağlanamıyor (ağ veya kurum güvenlik politikası olabilir).
-                Bunun yerine <b>Ev Defteri açık bir sekmede durduğu sürece</b> size atanan görevler ve yanıtlar en geç 30 saniye içinde ekranda ve masaüstü bildirimi olarak gösterilir.
-                Masaüstü bildirimi görünmezse macOS'ta <b>Sistem Ayarları → Bildirimler → Microsoft Edge</b> açık olmalı; kurum politikası bunu kapatmış olabilir.
-              </p>
-              <button
-                className="panel-button primary"
-                disabled={busy}
-                onClick={() => {
-                  void showLocalNotification("Ev Defteri", "Masaüstü bildirimleri bu cihazda çalışıyor ✿", "local-test", true);
-                  onMessage("Masaüstü bildirimi gönderildi. Görmediyseniz sistem bildirim ayarlarını kontrol edin.");
-                }}
-              >
-                Masaüstü bildirimini dene
-              </button>
-              <button className="panel-button" disabled={busy} onClick={enable}>Anlık bildirimleri yeniden dene</button>
-              <button className="panel-button" disabled={busy} onClick={disable}>Bu cihazda kapat</button>
-            </>
-          )}
-          {status === "on" && (
-            <>
-              <p className="panel-text">✓ Bu cihazda bildirimler açık.</p>
-              <button className="panel-button primary" disabled={busy} onClick={sendTest}>Test bildirimi gönder</button>
-              <button className="panel-button" disabled={busy} onClick={disable}>Bu cihazda kapat</button>
-            </>
-          )}
+        <div className="theme-panel notification-panel" id="notification-panel" role="dialog" aria-label="Bildirimler">
+          <div className="inbox-header">
+            <p className="theme-panel-title">Bildirimler</p>
+            {inbox.unread > 0 && <button className="link-button" onClick={() => onMarkRead()}>Tümünü okundu say</button>}
+          </div>
+
+          {inbox.items.length === 0
+            ? <p className="panel-text inbox-empty">Henüz bildirim yok. Size görev atandığında veya atadığınız görev yanıtlandığında burada görünecek.</p>
+            : (
+              <ul className="inbox-list">
+                {inbox.items.map((item) => (
+                  <li key={item.id}>
+                    <button className={`inbox-item ${item.read && !seenUnread.has(item.id) ? "" : "unread"}`} onClick={() => openItem(item)}>
+                      <span className="inbox-dot" aria-hidden="true" />
+                      <span className="inbox-copy">
+                        <strong>{item.title}</strong>
+                        <span>{item.body}</span>
+                        <small>{relativeTime(item.createdAt, now)}</small>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+          <div className="device-setting">
+            {error && <p className="login-error panel-error" role="alert">{error}</p>}
+            {status === "ios-install" && (
+              <p className="panel-text">iPhone'da anlık bildirim için Safari'de <b>Paylaş → Ana Ekrana Ekle</b>'yi seçin ve uygulamayı ana ekrandan açın.</p>
+            )}
+            {status === "denied" && <p className="panel-text">Bildirim izni engellenmiş; tarayıcı veya telefon ayarlarından izin verin.</p>}
+            {status === "not-configured" && <p className="panel-text">{configError}</p>}
+            {status === "unsupported" && <p className="panel-text">Bu tarayıcı anlık bildirimleri desteklemiyor.</p>}
+            {status === "local" && (
+              <p className="panel-text">Bu cihaz anlık bildirim servisine bağlanamıyor (ağ veya kurum politikası). Ev Defteri açıkken bildirimler yine gösterilir.</p>
+            )}
+            {(status === "on" || status === "off" || status === "local") && (
+              <div className="device-row">
+                <span>Bu cihazda anlık bildirim: <b>{deviceLabel}</b></span>
+                {status === "off"
+                  ? <button className="link-button" disabled={busy} onClick={enable}>Aç</button>
+                  : <button className="link-button" disabled={busy} onClick={disable}>Kapat</button>}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

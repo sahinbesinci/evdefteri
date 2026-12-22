@@ -12,7 +12,8 @@ import {
 import { DatabaseConfigurationError, ensureDatabase } from "./database.js";
 import { ApiError } from "./errors.js";
 import { listMembers, upsertMember } from "./members.js";
-import { deletePushSubscription, notifyMember, parseSubscription, requirePushConfig, savePushSubscription } from "./push.js";
+import { listNotifications, markNotificationsRead, notify } from "./notifications.js";
+import { deletePushSubscription, parseSubscription, requirePushConfig, savePushSubscription } from "./push.js";
 import {
   decideApproval,
   ensureCanComplete,
@@ -148,15 +149,20 @@ export async function handleApiRequest(request) {
       return jsonResponse({ ok: true });
     }
 
-    if (route === "/push/test" && request.method === "POST") {
-      requirePushConfig();
+    if (route === "/notifications" && request.method === "GET") {
       const { sql, householdId } = await ensureDatabase();
-      const delivered = await notifyMember(sql, householdId, user.email, {
-        title: "Ev Defteri",
-        body: "Bildirimler bu cihazda çalışıyor ✿",
-        tag: "test",
-      });
-      return jsonResponse({ delivered });
+      return jsonResponse(await listNotifications(sql, householdId, user.email));
+    }
+
+    if (route === "/notifications/read" && request.method === "POST") {
+      const body = objectBody(await readJson(request));
+      const ids = body.ids;
+      if (ids !== undefined && (!Array.isArray(ids) || ids.length > 100 || !ids.every((id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)))) {
+        throw new ApiError(400, "ids geçerli bildirim kimliklerinden oluşmalı.");
+      }
+      const { sql, householdId } = await ensureDatabase();
+      await markNotificationsRead(sql, householdId, user.email, ids);
+      return jsonResponse(await listNotifications(sql, householdId, user.email));
     }
 
     // A cheap fingerprint of everything the UI shows; clients poll it and reload only when it changes.
@@ -166,7 +172,8 @@ export async function handleApiRequest(request) {
         SELECT md5(
           coalesce((SELECT string_agg(t::text, ',' ORDER BY t.id) FROM tasks t WHERE t.household_id = ${householdId}), '') || '|' ||
           coalesce((SELECT string_agg(s::text, ',' ORDER BY s.id) FROM shopping_items s WHERE s.household_id = ${householdId}), '') || '|' ||
-          coalesce((SELECT string_agg(m.email || m.name || coalesce(m.picture, ''), ',' ORDER BY m.email) FROM household_members m WHERE m.household_id = ${householdId}), '')
+          coalesce((SELECT string_agg(m.email || m.name || coalesce(m.picture, ''), ',' ORDER BY m.email) FROM household_members m WHERE m.household_id = ${householdId}), '') || '|' ||
+          coalesce((SELECT string_agg(n.id::text || coalesce(n.read_at::text, ''), ',' ORDER BY n.id) FROM notifications n WHERE n.household_id = ${householdId} AND n.recipient = ${user.email}), '')
         ) AS version
       `;
       return jsonResponse({ version });
@@ -197,10 +204,10 @@ export async function handleApiRequest(request) {
       `;
       const [task] = await selectTasks(sql, householdId, id);
       if (assignee !== user.email) {
-        await notifyMember(sql, householdId, assignee, {
+        await notify(sql, householdId, assignee, {
           title: `${firstNameOf(user)} sana bir görev atadı`,
           body: title,
-          tag: `task-${id}`,
+          taskId: id,
         });
       }
       return jsonResponse(task, 201);
@@ -220,10 +227,10 @@ export async function handleApiRequest(request) {
       if (updated.length === 0) throw new ApiError(409, "Bu görev için onay beklenmiyor.");
       const [task] = await selectTasks(sql, householdId, id);
       if (task.createdBy && task.createdBy !== user.email) {
-        await notifyMember(sql, householdId, task.createdBy, {
+        await notify(sql, householdId, task.createdBy, {
           title: `${firstNameOf(user)} görevi ${decision === "accepted" ? "kabul etti ✓" : "reddetti"}`,
           body: task.title,
-          tag: `task-${id}`,
+          taskId: id,
         });
       }
       return jsonResponse(task);
@@ -261,17 +268,17 @@ export async function handleApiRequest(request) {
       if (updated.length === 0) throw new ApiError(409, "Görev tamamlanmadan önce kabul edilmeli.");
       const [task] = await selectTasks(sql, householdId, id);
       if (assigneeChanged && changes.assignee !== user.email) {
-        await notifyMember(sql, householdId, changes.assignee, {
+        await notify(sql, householdId, changes.assignee, {
           title: `${firstNameOf(user)} sana bir görev atadı`,
           body: task.title,
-          tag: `task-${id}`,
+          taskId: id,
         });
       }
       if (done === true && current.createdBy && current.createdBy !== user.email) {
-        await notifyMember(sql, householdId, current.createdBy, {
+        await notify(sql, householdId, current.createdBy, {
           title: `${firstNameOf(user)} bir görevi tamamladı ✓`,
           body: task.title,
-          tag: `task-${id}`,
+          taskId: id,
         });
       }
       return jsonResponse(task);

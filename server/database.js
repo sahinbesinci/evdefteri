@@ -69,6 +69,22 @@ async function initializeSchema(client) {
     )
   `;
   await client`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id UUID PRIMARY KEY,
+      household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+      recipient TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      task_id UUID,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      read_at TIMESTAMPTZ
+    )
+  `;
+  await client`
+    CREATE INDEX IF NOT EXISTS notifications_recipient_created
+    ON notifications (household_id, recipient, created_at DESC)
+  `;
+  await client`
     CREATE TABLE IF NOT EXISTS shopping_items (
       id UUID PRIMARY KEY,
       household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,

@@ -61,3 +61,14 @@ test("the change fingerprint requires a session", async () => {
     assert.equal(response.status, 401);
   });
 });
+
+test("marking notifications read validates the ids before touching the database", async () => {
+  await withTestAuth(async (cookie) => {
+    const response = await handleApiRequest(new Request("http://localhost/api/notifications/read", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ ids: ["'; DROP TABLE notifications; --"] }),
+    }));
+    assert.equal(response.status, 400);
+  });
+});
