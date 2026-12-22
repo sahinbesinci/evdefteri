@@ -10,6 +10,7 @@ import {
   verifyGoogleCredential,
 } from "./auth.js";
 import { DatabaseConfigurationError, ensureDatabase } from "./database.js";
+import { listMembers, upsertMember } from "./members.js";
 import { executeReadQuery, requireSqlAdmin, SqlEditorError } from "./sql-editor.js";
 
 class ApiError extends Error {
@@ -53,6 +54,15 @@ function requiredText(value, field, maxLength) {
   return text;
 }
 
+async function rememberMember(user) {
+  try {
+    const { sql, householdId } = await ensureDatabase();
+    await upsertMember(sql, householdId, user);
+  } catch (error) {
+    console.error("Ev halkı profili kaydedilemedi:", error?.code ?? error?.name);
+  }
+}
+
 export async function handleApiRequest(request) {
   try {
     const url = new URL(request.url);
@@ -65,6 +75,7 @@ export async function handleApiRequest(request) {
     if (route === "/auth/me" && request.method === "GET") {
       const user = currentUser(request);
       if (!user) return jsonResponse({ error: "Giriş yapmanız gerekiyor." }, 401);
+      await rememberMember(user);
       return jsonResponse({ user });
     }
 
@@ -72,6 +83,7 @@ export async function handleApiRequest(request) {
       const config = authConfig();
       const body = objectBody(await readJson(request));
       const user = await verifyGoogleCredential(body.credential, config);
+      await rememberMember(user);
       return jsonResponse({ user }, 200, { "set-cookie": sessionCookie(request, createSessionToken(user, config)) });
     }
 
@@ -84,12 +96,17 @@ export async function handleApiRequest(request) {
       return jsonResponse({ status: "ok", database: "neon-postgres" });
     }
 
-    requireUser(request);
+    const user = requireUser(request);
 
     if (route === "/admin/sql" && request.method === "POST") {
       requireSqlAdmin(request);
       const body = objectBody(await readJson(request));
       return jsonResponse(await executeReadQuery(body.query));
+    }
+
+    if (route === "/members" && request.method === "GET") {
+      const { sql, householdId } = await ensureDatabase();
+      return jsonResponse(await listMembers(sql, householdId, authConfig().allowedEmails));
     }
 
     if (route === "/tasks" && request.method === "GET") {
@@ -107,13 +124,10 @@ export async function handleApiRequest(request) {
       const body = objectBody(await readJson(request));
       const title = requiredText(body.title, "Görev", 160);
       const due = body.due === undefined ? "Bugün" : requiredText(body.due, "Tarih", 80);
-      const owner = body.owner === undefined ? "S" : body.owner;
-      if (owner !== "S" && owner !== "E") throw new ApiError(400, "Sorumlu kişi geçersiz.");
-
       const { sql, householdId } = await ensureDatabase();
       const [task] = await sql`
         INSERT INTO tasks (id, household_id, title, due, owner)
-        VALUES (${randomUUID()}, ${householdId}, ${title}, ${due}, ${owner})
+        VALUES (${randomUUID()}, ${householdId}, ${title}, ${due}, ${user.email})
         RETURNING id, title, due, owner, done
       `;
       return jsonResponse(task, 201);

@@ -254,6 +254,9 @@ h1 > span:first-child { color: var(--accent-fg); font-style: italic; }
 .mobile-nav { display: none; }
 .logout-button { display: none; }
 .avatar-photo { object-fit: cover; background: var(--surface-soft); }
+.avatar-me { box-shadow: 0 0 0 2px var(--accent); }
+.home-monogram { background: linear-gradient(135deg, var(--accent-light), var(--accent)); color: var(--on-accent); font: italic 600 15px var(--font-display); letter-spacing: -.5px; }
+.member-mini .avatar-pair { padding-left: 0; }
 .more-button:hover { color: var(--accent-fg); }
 .auth-loading { display: grid; min-height: 100vh; place-items: center; color: var(--muted); font-size: 15px; }
 .login-screen { position: relative; display: grid; min-height: 100vh; place-items: center; padding: 24px 18px; }

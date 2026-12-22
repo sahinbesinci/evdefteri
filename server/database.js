@@ -25,9 +25,21 @@ async function initializeSchema(client) {
       household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
       title TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 160),
       due TEXT NOT NULL DEFAULT 'Bugün',
-      owner TEXT NOT NULL DEFAULT 'S' CHECK (owner IN ('S', 'E')),
+      owner TEXT NOT NULL,
       done BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `;
+  // Older databases restricted owner to the 'S'/'E' placeholders; owners are now member emails.
+  await client`ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_owner_check`;
+  await client`
+    CREATE TABLE IF NOT EXISTS household_members (
+      household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      name TEXT NOT NULL,
+      picture TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (household_id, email)
     )
   `;
   await client`

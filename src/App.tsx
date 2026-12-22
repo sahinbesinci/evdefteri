@@ -17,6 +17,12 @@ type ShoppingItem = {
   done: boolean;
 };
 
+type Member = {
+  email: string;
+  name: string | null;
+  picture: string | null;
+};
+
 type Page = "overview" | "tasks" | "shopping" | "upcoming" | "sql";
 
 const navItems: { page: Page; label: string; icon: string }[] = [
@@ -89,15 +95,48 @@ function App() {
   return <HomeApp user={user} onLogout={logout} />;
 }
 
-function UserAvatar({ user, className = "" }: { user: User; className?: string }) {
-  if (user.picture) return <img className={`avatar avatar-photo ${className}`} src={user.picture} alt="" referrerPolicy="no-referrer" />;
-  return <div className={`avatar avatar-s ${className}`}>{user.name.charAt(0).toLocaleUpperCase("tr-TR")}</div>;
+function memberLabel(member: Pick<Member, "email" | "name">): string {
+  return member.name ?? member.email;
+}
+
+function initials(text: string, max = 1): string {
+  return text
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, max)
+    .map((part) => part.charAt(0).toLocaleUpperCase("tr-TR"))
+    .join("");
+}
+
+function MemberAvatar({ member, index = 0, className = "", highlight = false }: {
+  member: Member;
+  index?: number;
+  className?: string;
+  highlight?: boolean;
+}) {
+  const label = memberLabel(member);
+  const classes = `avatar ${index % 2 === 0 ? "avatar-s" : "avatar-e"} ${highlight ? "avatar-me" : ""} ${className}`;
+  if (member.picture) {
+    return <img className={`${classes} avatar-photo`} src={member.picture} alt={label} title={label} referrerPolicy="no-referrer" />;
+  }
+  return <div className={classes} title={label} role="img" aria-label={label}>{initials(label)}</div>;
+}
+
+function MemberStack({ members, currentEmail, small = false }: { members: Member[]; currentEmail?: string; small?: boolean }) {
+  return (
+    <div className={`avatar-pair ${small ? "small" : ""}`} aria-label={`Ev halkı: ${members.map(memberLabel).join(", ")}`}>
+      {members.map((member, index) => (
+        <MemberAvatar key={member.email} member={member} index={index} highlight={member.email === currentEmail} />
+      ))}
+    </div>
+  );
 }
 
 function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [page, setPage] = useState<Page>(() => window.location.hash === "#sql" ? "sql" : "overview");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [shopping, setShopping] = useState<ShoppingItem[]>([]);
+  const [members, setMembers] = useState<Member[]>([{ email: user.email, name: user.name, picture: user.picture }]);
   const [isLoading, setIsLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [taskDraft, setTaskDraft] = useState("");
@@ -124,13 +163,15 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
 
     async function loadData() {
       try {
-        const [loadedTasks, loadedShopping] = await Promise.all([
+        const [loadedTasks, loadedShopping, loadedMembers] = await Promise.all([
           apiRequest<Task[]>("/tasks"),
           apiRequest<ShoppingItem[]>("/shopping-items"),
+          apiRequest<Member[]>("/members"),
         ]);
         if (active) {
           setTasks(loadedTasks);
           setShopping(loadedShopping);
+          if (loadedMembers.length > 0) setMembers(loadedMembers);
           setApiError(null);
         }
       } catch (error) {
@@ -157,7 +198,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
     try {
       const task = await apiRequest<Task>("/tasks", {
         method: "POST",
-        body: JSON.stringify({ title, due: "Bugün", owner: "S" }),
+        body: JSON.stringify({ title, due: "Bugün" }),
       });
       setTasks((current) => [task, ...current]);
       setTaskDraft("");
@@ -231,8 +272,8 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
         </a>
 
         <div className="home-switcher">
-          <div className="home-icon">⌂</div>
-          <div className="home-copy"><strong>Bizim Ev</strong><span>2 kişi</span></div>
+          <div className="home-icon home-monogram" aria-hidden="true">{members.map((member) => initials(memberLabel(member))).join("").slice(0, 3)}</div>
+          <div className="home-copy"><strong>Bizim Ev</strong><span>{members.map((member) => memberLabel(member).split(" ")[0]).join(" & ")}</span></div>
           <span className="switch-chevron">⌄</span>
         </div>
 
@@ -259,7 +300,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
             <button onClick={() => setToast("Davet özelliği yakında")}>Eşini davet et <span>→</span></button>
           </div>
           <div className="profile">
-            <UserAvatar user={user} />
+            <MemberAvatar member={{ email: user.email, name: user.name, picture: user.picture }} index={Math.max(0, members.findIndex((member) => member.email === user.email))} />
             <div className="profile-copy"><strong>{user.name}</strong><span>{user.email}</span></div>
             <button className="more-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={onLogout}>⎋</button>
           </div>
@@ -276,9 +317,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
             <button className="icon-button notification-button" aria-label="Bildirimler" onClick={() => setToast("Yeni bildirimin yok")}>
               ♧<i />
             </button>
-            <div className="avatar-pair" aria-label="Ev halkı: Sen ve eşin">
-              <div className="avatar avatar-s">S</div><div className="avatar avatar-e">E</div>
-            </div>
+            <MemberStack members={members} currentEmail={user.email} />
           </div>
         </header>
 
@@ -312,8 +351,8 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
                 </article>
                 <article className="summary-card home-summary">
                   <div className="summary-icon">⌂</div>
-                  <div><p>Evdeki kişiler</p><strong>2<span> kişi</span></strong></div>
-                  <div className="member-mini"><span>S</span><span>E</span></div>
+                  <div><p>Evdeki kişiler</p><strong>{members.length}<span> kişi</span></strong></div>
+                  <div className="member-mini"><MemberStack members={members} small /></div>
                 </article>
               </section>
 
@@ -329,7 +368,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
                     {taskDraft.trim() && <button type="submit">Ekle</button>}
                   </form>
                   <div className="task-list">
-                    {tasks.slice(0, 4).map((task) => <TaskRow key={task.id} task={task} onToggle={toggleTask} />)}
+                    {tasks.slice(0, 4).map((task) => <TaskRow key={task.id} task={task} members={members} onToggle={toggleTask} />)}
                     {!isLoading && tasks.length === 0 && <p className="empty-state">Henüz görev yok. İlk görevinizi ekleyin.</p>}
                   </div>
                   <div className="panel-footer"><span className="footer-check">✓</span> {pendingTasks.length === 0 ? "Harika, tüm görevler tamamlandı!" : `${pendingTasks.length} görev kaldı`}</div>
@@ -348,7 +387,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
                     {shopping.slice(0, 4).map((item) => <ShoppingRow key={item.id} item={item} onToggle={toggleShoppingItem} />)}
                     {shopping.length === 0 && <p className="empty-state">Listeniz boş. İlk ürünü ekleyin.</p>}
                   </div>
-                  <div className="shopping-footer"><span>Bu liste ortak</span><div className="avatar-pair small"><div className="avatar avatar-s">S</div><div className="avatar avatar-e">E</div></div></div>
+                  <div className="shopping-footer"><span>Bu liste ortak</span><MemberStack members={members} small /></div>
                 </article>
               </section>
 
@@ -368,7 +407,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
               <article className="panel">
                 <div className="panel-heading"><div><div className="panel-title-row"><span className="section-dot green-dot" /><h2>Tüm görevler</h2></div><p>{pendingTasks.length} tamamlanmamış görev</p></div></div>
                 <form className="inline-add" onSubmit={addTask}><span className="add-plus">＋</span><input id="task-input" value={taskDraft} onChange={(event) => setTaskDraft(event.target.value)} placeholder="Yeni bir görev ekle..." aria-label="Yeni görev" />{taskDraft.trim() && <button type="submit">Ekle</button>}</form>
-                <div className="task-list">{tasks.map((task) => <TaskRow key={task.id} task={task} onToggle={toggleTask} />)}</div>
+                <div className="task-list">{tasks.map((task) => <TaskRow key={task.id} task={task} members={members} onToggle={toggleTask} />)}</div>
                 {tasks.length === 0 && <p className="empty-state">Henüz görev yok. Bir tane ekleyerek başlayın.</p>}
               </article>
             </section>
@@ -380,7 +419,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
                 <div><p className="eyebrow">ORTAK YAŞAM</p><h1>Alışveriş Listesi</h1><p className="welcome-subtitle">İhtiyaçlarınızı ekleyin, markette aldıklarınızı işaretleyin.</p></div>
               </div>
               <article className="panel">
-                <div className="panel-heading"><div><div className="panel-title-row"><span className="section-dot orange-dot" /><h2>Bizim alışveriş listemiz</h2></div><p>{pendingShopping.length} ürün alınmayı bekliyor</p></div><div className="avatar-pair small"><div className="avatar avatar-s">S</div><div className="avatar avatar-e">E</div></div></div>
+                <div className="panel-heading"><div><div className="panel-title-row"><span className="section-dot orange-dot" /><h2>Bizim alışveriş listemiz</h2></div><p>{pendingShopping.length} ürün alınmayı bekliyor</p></div><MemberStack members={members} small /></div>
                 <form className="shopping-add full" onSubmit={addShoppingItem}><input value={shoppingDraft} onChange={(event) => setShoppingDraft(event.target.value)} placeholder="Örn. zeytinyağı..." aria-label="Alışveriş ürünü" /><button type="submit"><span>＋</span> Ürün ekle</button></form>
                 <div className="shopping-list full-list">{shopping.map((item) => <ShoppingRow key={item.id} item={item} onToggle={toggleShoppingItem} />)}</div>
                 {shopping.length === 0 && <p className="empty-state">Listeniz boş. İlk ürünü ekleyin.</p>}
@@ -413,14 +452,16 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   );
 }
 
-function TaskRow({ task, onToggle }: { task: Task; onToggle: (id: string) => void }) {
+function TaskRow({ task, members, onToggle }: { task: Task; members: Member[]; onToggle: (id: string) => void }) {
+  const ownerIndex = members.findIndex((member) => member.email === task.owner);
+  const owner = ownerIndex >= 0 ? members[ownerIndex] : { email: task.owner, name: null, picture: null };
   return (
     <div className={`task-row ${task.done ? "is-done" : ""}`}>
       <button className={`check-button ${task.done ? "checked" : ""}`} onClick={() => onToggle(task.id)} aria-label={task.done ? "Görevi tamamlanmadı olarak işaretle" : "Görevi tamamlandı olarak işaretle"}>
         {task.done && <span>✓</span>}
       </button>
       <div className="task-copy"><strong>{task.title}</strong><span>{task.due}</span></div>
-      <div className={`avatar task-avatar ${task.owner === "E" ? "avatar-e" : "avatar-s"}`}>{task.owner}</div>
+      <MemberAvatar member={owner} index={Math.max(0, ownerIndex)} className="task-avatar" />
     </div>
   );
 }
