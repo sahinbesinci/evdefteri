@@ -54,3 +54,10 @@ test("deletions are also accepted as POST requests for networks that interfere w
     if (previousUrl !== undefined) process.env.DATABASE_URL = previousUrl;
   }
 });
+
+test("the change fingerprint requires a session", async () => {
+  await withTestAuth(async () => {
+    const response = await handleApiRequest(new Request("http://localhost/api/version"));
+    assert.equal(response.status, 401);
+  });
+});

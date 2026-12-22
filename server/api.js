@@ -159,6 +159,19 @@ export async function handleApiRequest(request) {
       return jsonResponse({ delivered });
     }
 
+    // A cheap fingerprint of everything the UI shows; clients poll it and reload only when it changes.
+    if (route === "/version" && request.method === "GET") {
+      const { sql, householdId } = await ensureDatabase();
+      const [{ version }] = await sql`
+        SELECT md5(
+          coalesce((SELECT string_agg(t::text, ',' ORDER BY t.id) FROM tasks t WHERE t.household_id = ${householdId}), '') || '|' ||
+          coalesce((SELECT string_agg(s::text, ',' ORDER BY s.id) FROM shopping_items s WHERE s.household_id = ${householdId}), '') || '|' ||
+          coalesce((SELECT string_agg(m.email || m.name || coalesce(m.picture, ''), ',' ORDER BY m.email) FROM household_members m WHERE m.household_id = ${householdId}), '')
+        ) AS version
+      `;
+      return jsonResponse({ version });
+    }
+
     if (route === "/members" && request.method === "GET") {
       const { sql, householdId } = await ensureDatabase();
       return jsonResponse(await listMembers(sql, householdId, authConfig().allowedEmails));

@@ -106,3 +106,7 @@ Kurulum: `npm run vapid` ile anahtar çifti üretin; `VAPID_PUBLIC_KEY` ve `VAPI
 Kullanım: üst çubuktaki **♡** düğmesinden "Bu cihazda bildirimleri aç" ve "Test bildirimi gönder". iPhone/iPad'de (iOS 16.4+) bildirimler yalnızca Safari'de **Paylaş → Ana Ekrana Ekle** ile eklenen uygulamada çalışır. Uygulama açıkken gelen bildirim veya uygulamaya geri dönülmesi verileri yeniler.
 
 Bazı ağlarda veya kurum politikalarında tarayıcı kendi push servisine (ör. Edge → Microsoft, Chrome → Google) bağlanamaz; abonelik `AbortError` ile başarısız olur ve sunucu kaydında "kayıtlı cihaz yok" görünür. Bu durumda panel **uygulama içi bildirim** moduna geçer: uygulama açık bir sekmedeyken 30 saniyede bir ve sekmeye dönüldüğünde veriyi yeniler, size yönelik değişiklikleri (`src/activity.ts`) ekranda ve izin varsa masaüstü bildirimi olarak gösterir. Bu mod tarayıcının push servisini kullanmaz ve sekme kapalıyken çalışmaz. Sunucu her gönderim için `Bildirim: kub*** → 201` biçiminde kısaltılmış bir kayıt yazar.
+
+## Canlı güncelleme
+
+Sayfa açıkken uygulama 5 saniyede bir (sekme arka plandayken 30 saniyede bir, sekmeye dönünce hemen) `GET /api/version` ile verinin parmak izini (görevler, alışveriş ve ev halkı satırlarının md5 özeti) sorar; parmak izi değiştiğinde veriyi sessizce yeniden yükler. Vercel Functions ve kurumsal proxy'ler uzun süreli bağlantılara (WebSocket/SSE) uygun olmadığından kısa yoklama tercih edildi. Bir yanıt proxy tarafından bozulursa (ör. JSON yerine HTML) uygulama listeyi yeniler ve silme işleminin gerçekten tamamlanıp tamamlanmadığını kontrol eder.

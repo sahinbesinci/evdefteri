@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { localNotifyEnabled, setLocalNotify } from "./localNotify";
+import { localNotifyEnabled, setLocalNotify, showLocalNotification } from "./localNotify";
 
 type Status = "loading" | "unsupported" | "ios-install" | "not-configured" | "denied" | "off" | "on" | "local";
 
@@ -228,9 +228,20 @@ export default function NotificationCenter({ onMessage }: { onMessage: (message:
             <>
               <p className="panel-text">
                 Bu cihaz tarayıcının anlık bildirim servisine bağlanamıyor (ağ veya kurum güvenlik politikası olabilir).
-                Bunun yerine <b>Ev Defteri açık bir sekmede durduğu sürece</b> size atanan görevler ve yanıtlar masaüstü bildirimi olarak gösterilir.
+                Bunun yerine <b>Ev Defteri açık bir sekmede durduğu sürece</b> size atanan görevler ve yanıtlar en geç 30 saniye içinde ekranda ve masaüstü bildirimi olarak gösterilir.
+                Masaüstü bildirimi görünmezse macOS'ta <b>Sistem Ayarları → Bildirimler → Microsoft Edge</b> açık olmalı; kurum politikası bunu kapatmış olabilir.
               </p>
-              <button className="panel-button primary" disabled={busy} onClick={enable}>Anlık bildirimleri yeniden dene</button>
+              <button
+                className="panel-button primary"
+                disabled={busy}
+                onClick={() => {
+                  void showLocalNotification("Ev Defteri", "Masaüstü bildirimleri bu cihazda çalışıyor ✿", "local-test", true);
+                  onMessage("Masaüstü bildirimi gönderildi. Görmediyseniz sistem bildirim ayarlarını kontrol edin.");
+                }}
+              >
+                Masaüstü bildirimini dene
+              </button>
+              <button className="panel-button" disabled={busy} onClick={enable}>Anlık bildirimleri yeniden dene</button>
               <button className="panel-button" disabled={busy} onClick={disable}>Bu cihazda kapat</button>
             </>
           )}

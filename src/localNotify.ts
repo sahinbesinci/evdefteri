@@ -18,8 +18,8 @@ export function setLocalNotify(enabled: boolean) {
 }
 
 // Shows a desktop notification from the open page; this does not need the browser's push service.
-export async function showLocalNotification(title: string, body: string, tag: string) {
-  if (!localNotifyEnabled() || !("Notification" in window) || Notification.permission !== "granted") return;
+export async function showLocalNotification(title: string, body: string, tag: string, force = false) {
+  if ((!force && !localNotifyEnabled()) || !("Notification" in window) || Notification.permission !== "granted") return;
   const options = { body, tag, icon: "/icons/icon-192.png" };
   const registration = await navigator.serviceWorker?.getRegistration("/");
   if (registration) await registration.showNotification(title, options);

@@ -28,6 +28,8 @@ const navItems: { page: Page; label: string; icon: string }[] = [
 ];
 
 const UNAUTHORIZED_EVENT = "evdefteri:unauthorized";
+
+class UnexpectedResponseError extends Error {}
 const REFRESH_EVENT = "evdefteri:refresh";
 
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -42,7 +44,7 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
     body = await response.json();
   } catch {
     window.dispatchEvent(new Event(REFRESH_EVENT));
-    throw new Error("Sunucudan beklenmeyen bir yanıt geldi (ağ veya proxy kaynaklı olabilir). Liste yenilendi; işlemin sonucunu kontrol edin.");
+    throw new UnexpectedResponseError("Sunucudan beklenmeyen bir yanıt geldi (ağ veya proxy kaynaklı olabilir). Liste yenilendi; işlemin sonucunu kontrol edin.");
   }
 
   if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
@@ -223,14 +225,34 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   useEffect(() => {
     const refresh = () => setRefreshKey((current) => current + 1);
-    const poll = window.setInterval(refresh, 30_000);
-    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    let stopped = false;
+    let timer = 0;
+    let lastVersion: string | null = null;
+
+    async function checkForChanges() {
+      window.clearTimeout(timer);
+      try {
+        const response = await fetch("/api/version");
+        if (response.ok) {
+          const { version } = await response.json() as { version: string };
+          if (lastVersion !== null && version !== lastVersion) refresh();
+          lastVersion = version;
+        }
+      } catch {
+        // Bir sonraki denemede tekrar kontrol edilir.
+      }
+      if (!stopped) timer = window.setTimeout(checkForChanges, document.visibilityState === "visible" ? 5_000 : 30_000);
+    }
+
+    void checkForChanges();
+    const onVisible = () => { if (document.visibilityState === "visible") void checkForChanges(); };
     const onWorkerMessage = (event: MessageEvent) => { if (event.data?.type === "evdefteri:push") refresh(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener(REFRESH_EVENT, refresh);
     navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
     return () => {
-      window.clearInterval(poll);
+      stopped = true;
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(REFRESH_EVENT, refresh);
       navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
@@ -244,7 +266,7 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   useEffect(() => {
     if (!toast) return;
-    const timeout = window.setTimeout(() => setToast(""), 2400);
+    const timeout = window.setTimeout(() => setToast(""), toast.includes(":") ? 7000 : 2400);
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
@@ -306,6 +328,20 @@ function HomeApp({ user, onLogout }: { user: User; onLogout: () => void }) {
       setToast("Görev silindi");
       return true;
     } catch (error) {
+      if (error instanceof UnexpectedResponseError) {
+        // The request may have succeeded even though the response was altered on the way back.
+        try {
+          const latest = await apiRequest<Task[]>("/tasks");
+          if (!latest.some((currentTask) => currentTask.id === task.id)) {
+            setTasks(latest);
+            setApiError(null);
+            setToast("Görev silindi");
+            return true;
+          }
+        } catch {
+          // Aşağıdaki genel hata mesajı gösterilir.
+        }
+      }
       setApiError(errorMessage(error));
       setToast(errorMessage(error));
       return false;
